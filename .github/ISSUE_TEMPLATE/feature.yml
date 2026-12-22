@@ -1,0 +1,28 @@
+name: Feature request
+description: Propose a workflow improvement
+labels: [enhancement]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **This issue is public.** Do not include project files, client data, private locations or coordinates, credentials, or logs and screenshots that show user names or file paths. Report security issues privately through the repository's Security tab.
+  - type: textarea
+    id: workflow
+    attributes:
+      label: Workflow
+      description: Who needs this, what are they doing and where do they get stuck?
+    validations:
+      required: true
+  - type: textarea
+    id: result
+    attributes:
+      label: Expected result
+      description: Describe the inputs, outputs and how to verify the improvement.
+    validations:
+      required: true
+  - type: checkboxes
+    attributes:
+      label: Privacy
+      options:
+        - label: I removed project data, private locations, credentials and user paths.
+          required: true

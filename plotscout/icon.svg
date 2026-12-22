@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64">
+  <rect width="64" height="64" rx="10" fill="#f4efe6"/>
+  <g fill="none" stroke="#5a7d5a" stroke-width="3" stroke-linecap="round">
+    <path d="M6 46C18 36 28 52 40 44S52 34 58 36"/>
+    <path d="M6 55C18 47 28 60 40 53S52 45 58 46"/>
+  </g>
+  <path d="M10 12h30v24H10z" fill="#d9b47b" fill-opacity=".55" stroke="#c81e5a" stroke-width="3.5" stroke-dasharray="7 3"/>
+  <path d="M46 7c-6 0-10 4.4-10 10 0 7.500 10 17 10 17s10-9.500 10-17c0-5.600-4-10-10-10z" fill="#2f3e4e"/>
+  <circle cx="46" cy="17" r="3.800" fill="#f4efe6"/>
+</svg>

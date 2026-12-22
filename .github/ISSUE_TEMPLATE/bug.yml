@@ -1,0 +1,58 @@
+name: Bug report
+description: Report reproducible PlotScout behavior
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **This issue is public.** Do not include project files, client data, private locations or coordinates, credentials, or logs and screenshots that show user names or file paths. Report security issues privately through the repository's Security tab.
+  - type: input
+    id: plotscout
+    attributes:
+      label: PlotScout version
+    validations:
+      required: true
+  - type: input
+    id: qgis
+    attributes:
+      label: QGIS version
+    validations:
+      required: true
+  - type: input
+    id: os
+    attributes:
+      label: Operating system
+    validations:
+      required: true
+  - type: input
+    id: language
+    attributes:
+      label: Interface language
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: Use synthetic or shareable inputs. Include the CRS and data source if relevant.
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected behavior
+    validations:
+      required: true
+  - type: textarea
+    id: observed
+    attributes:
+      label: Observed behavior
+      description: Include relevant QGIS log messages with sensitive details removed.
+    validations:
+      required: true
+  - type: checkboxes
+    attributes:
+      label: Privacy
+      options:
+        - label: I removed project data, private locations, credentials and user paths.
+          required: true
