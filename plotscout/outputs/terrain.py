@@ -145,6 +145,62 @@ def write_terrain(
     return DatasetOutput(spec, tuple(files), provenance, from_cache)
 
 
+def write_context(
+    query: TerrainQuery,
+    source: Path,
+    destination: Path,
+    *,
+    from_cache: bool,
+    canceled: Callable[[], bool],
+    spec: DatasetSpec,
+    role: str,
+) -> DatasetOutput | None:
+    """Write a complete elevation grid without the polygon mask."""
+    values, valid = _read_grid(source, query)
+    if canceled():
+        return None
+    valid_cells = int(np.count_nonzero(valid))
+    if not valid_cells:
+        raise RunError(RunErrorCode.NO_COVERAGE)
+    crs = osr.SpatialReference()
+    crs.ImportFromEPSG(31254)
+    crs.SetAxisMappingStrategy(osr.OAMS_TRADITIONAL_GIS_ORDER)
+    retrieved = datetime.fromtimestamp(source.stat().st_mtime, timezone.utc)
+    provenance = {
+        "dataset_id": spec.dataset_id,
+        "attribution": spec.attribution,
+        "license": spec.license_url,
+        "source": spec.source_url,
+        "catalog": spec.catalog_url,
+        "source_date": None,
+        "retrieved_utc": retrieved.isoformat(),
+        "horizontal_crs": HORIZONTAL_CRS,
+        "elevation_datum": VERTICAL_CRS,
+        "elevation_unit": "m",
+        "resolution_m": query.resolution_m,
+        "source_coverage": query.coverage,
+        # Gaps outside Tyrol are expected in the surroundings.
+        "coverage": "complete" if valid_cells == valid.size else "unknown",
+        "valid_cells": valid_cells,
+        "selected_cells": int(valid.size),
+        "source_cached": from_cache,
+        "processing": (
+            "Resampled by the service with nearest neighbour where the grid differs "
+            "from the source. Unlabelled WCS zero fill is written as NoData."
+        ),
+    }
+    step = query.resolution_m
+    transform = (query.bounds[0], step, 0, query.bounds[3], 0, -step)
+    try:
+        _write_geotiff(
+            destination / f"{role}.tif", np.where(valid, values, NODATA), crs,
+            transform, provenance,
+        )
+    except (OSError, RuntimeError) as error:
+        raise RunError(RunErrorCode.OUTPUT) from error
+    return DatasetOutput(spec, (LayerFile(role, f"{role}.tif"),), provenance, from_cache)
+
+
 def _analysis_metadata(result: AnalysisResult) -> dict:
     return {
         "file": result.path.name,

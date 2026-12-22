@@ -56,6 +56,18 @@ FLOOD_AREAS = DatasetSpec(
     _HAZARD_CATALOG, ATTRIBUTION, LICENSE_URL,
 )
 VECTOR_DATASETS = (BUILDINGS, ROADS, PARCELS, ZONING, FLOOD_ZONES, FLOOD_AREAS)
+# Inputs of the sun and shadow calculation: the elevation models with the
+# surroundings of the study area, and a coarse terrain for the mountain skyline.
+SUN_TERRAIN = DatasetSpec(
+    REGION_ID, "tiris-sun-dtm", TERRAIN.source_url, TERRAIN.catalog_url, ATTRIBUTION, LICENSE_URL,
+)
+SUN_SURFACE = DatasetSpec(
+    REGION_ID, "tiris-sun-dsm", TERRAIN.source_url, TERRAIN.catalog_url, ATTRIBUTION, LICENSE_URL,
+)
+HORIZON = DatasetSpec(
+    REGION_ID, "tiris-horizon", TERRAIN.source_url, TERRAIN.catalog_url, ATTRIBUTION, LICENSE_URL,
+)
+SUN_DATASETS = (SUN_TERRAIN, SUN_SURFACE, HORIZON)
 ORTHOPHOTO = DatasetSpec(
     REGION_ID, "tiris-orthophoto",
     "https://gis.tirol.gv.at/arcgis/services/Service_Public/orthofoto/MapServer/WCSServer",
@@ -63,10 +75,17 @@ ORTHOPHOTO = DatasetSpec(
     ATTRIBUTION, LICENSE_URL, 0.2,
 )
 DATASETS = {
-    spec.dataset_id: spec for spec in (TERRAIN, SURFACE, *VECTOR_DATASETS, ORTHOPHOTO)
+    spec.dataset_id: spec
+    for spec in (TERRAIN, SURFACE, *VECTOR_DATASETS, ORTHOPHOTO, *SUN_DATASETS)
 }
 ORTHOPHOTO_RESOLUTIONS_M = (0.2, 0.5, 1.0, 2.0)
 TERRAIN_RESOLUTIONS_M = (0.5, 1.0, 2.0, 5.0, 10.0)
+SUN_RESOLUTIONS_M = (0.5, 1.0, 2.0, 5.0)
+# Surroundings whose buildings and trees can shade the study area.
+SUN_BUFFER_M = 200
+# Mountains within this distance of the site centre can hide the sun.
+HORIZON_RADIUS_M = 10_000
+HORIZON_RESOLUTION_M = 20.0
 # WCS coverage ids. 1 is the statewide 5 m model. The 0.5 m model is split
 # into a western (7, native EPSG:31254) and an eastern (9, EPSG:31255) part.
 TERRAIN_5M_COVERAGE = "1"
@@ -152,6 +171,7 @@ def validate_request(request: RunRequest) -> None:
         or not request.output_directory.is_absolute()
         or not all(isfinite(coordinate) for coordinate in bounds)
         or request.terrain_resolution_m not in TERRAIN_RESOLUTIONS_M
+        or request.sun_resolution_m not in SUN_RESOLUTIONS_M
         or not set(request.mesh_formats).issubset(("obj", "stl"))
         or request.plan_paper not in ("", "A4", "A3")
         or not set(request.analyses).issubset(TerrainAnalysis)
@@ -190,14 +210,56 @@ def surface_query(request: RunRequest, endpoint: str = SURFACE.source_url) -> Te
 def terrain_query(
     request: RunRequest, endpoint: str = TERRAIN.source_url, *, surface: bool = False
 ) -> TerrainQuery:
-    """Snap outward to the source grid and include a mask-processing margin.
+    """Snap outward to the source grid and include a mask-processing margin."""
+    validate_request(request)
+    return _elevation_query(
+        request.study_area.bounds, request.terrain_resolution_m, endpoint, surface
+    )
 
-    Cell centres sit on multiples of the step, where the source models have
-    theirs. Edges on those multiples would shift the terrain by half a cell.
+
+def sun_query(
+    request: RunRequest, endpoint: str = SUN_TERRAIN.source_url, *, surface: bool = False
+) -> TerrainQuery:
+    """Terrain or surface model with the surroundings that can cast shadows."""
+    validate_request(request)
+    xmin, ymin, xmax, ymax = request.study_area.bounds
+    return _elevation_query(
+        (xmin - SUN_BUFFER_M, ymin - SUN_BUFFER_M, xmax + SUN_BUFFER_M, ymax + SUN_BUFFER_M),
+        request.sun_resolution_m, endpoint, surface,
+    )
+
+
+def horizon_query(request: RunRequest, endpoint: str = HORIZON.source_url) -> TerrainQuery:
+    """Coarse terrain around the site centre for the distant skyline.
+
+    The centre is rounded to 100 m, so that neighbouring studies reuse the cache.
+    Cells outside the Tyrol coverage come back empty.
     """
     validate_request(request)
     xmin, ymin, xmax, ymax = request.study_area.bounds
-    step = request.terrain_resolution_m
+    x, y = (round(value / 100) * 100 for value in ((xmin + xmax) / 2, (ymin + ymax) / 2))
+    west, south, east, north = COVERAGE_BOUNDS
+    if not (west < x < east and south < y < north):
+        raise RunError(RunErrorCode.NO_COVERAGE)
+    step, radius = HORIZON_RESOLUTION_M, HORIZON_RADIUS_M
+    bounds = (
+        x - min(radius, floor((x - west) / step) * step),
+        y - min(radius, floor((y - south) / step) * step),
+        x + min(radius, floor((east - x) / step) * step),
+        y + min(radius, floor((north - y) / step) * step),
+    )
+    width = round((bounds[2] - bounds[0]) / step)
+    height = round((bounds[3] - bounds[1]) / step)
+    return _wcs_query(endpoint, bounds, width, height, step, TERRAIN_5M_COVERAGE)
+
+
+def _elevation_query(
+    area: tuple[float, float, float, float], step: float, endpoint: str, surface: bool
+) -> TerrainQuery:
+    """Cell centres sit on multiples of the step, where the source models have
+    theirs. Edges on those multiples would shift the terrain by half a cell.
+    """
+    xmin, ymin, xmax, ymax = area
     half = step / 2
     left = floor((xmin + half) / step) - MARGIN_CELLS
     bottom = floor((ymin + half) / step) - MARGIN_CELLS

@@ -58,6 +58,18 @@ MODIFICATIONS = {
     "orthophoto": (
         "Masked to the selected polygon. Pure-black data gaps are transparent."
     ),
+    "sun_terrain": (
+        "Terrain model of the study area and its surroundings for the shadow "
+        "calculation. Unlabelled zero fill and invalid pixels are set to NoData."
+    ),
+    "sun_surface": (
+        "Surface model of the study area and its surroundings for the shadow "
+        "calculation. Unlabelled zero fill and invalid pixels are set to NoData."
+    ),
+    "horizon": (
+        "Terrain model resampled to 20 m for the mountain skyline. Unlabelled "
+        "zero fill and invalid pixels are set to NoData."
+    ),
 }
 
 

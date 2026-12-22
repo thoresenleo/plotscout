@@ -77,6 +77,7 @@ class RunRequest:
     building_heights: bool = False
     # Empty, "A4" or "A3".
     plan_paper: str = ""
+    sun_resolution_m: float = 1.0
 
 
 class RunStage(StrEnum):
@@ -110,6 +111,8 @@ class RunErrorCode(StrEnum):
     ORTHOPHOTO_LIMIT = "orthophoto_limit"
     FEATURE_LIMIT = "feature_limit"
     INVALID_FEATURES = "invalid_features"
+    MISSING_DATA = "missing_data"
+    OUTSIDE_DATA = "outside_data"
     UNEXPECTED = "unexpected"
 
 

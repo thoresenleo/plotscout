@@ -1,0 +1,180 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""Sun data loading, shadows and sun hours from synthetic run files."""
+
+import json
+import unittest
+from datetime import date, datetime, timezone
+from pathlib import Path
+from tempfile import TemporaryDirectory
+
+try:
+    from osgeo import gdal, osr
+except ModuleNotFoundError as error:
+    if error.name != "osgeo":
+        raise
+    raise unittest.SkipTest("QGIS Python is required for raster tests") from error
+
+import numpy as np
+
+from plotscout.contracts import RunError, RunErrorCode
+from plotscout.workflow.site import (
+    HOURS_NODATA, SHADOW_NODATA, SunData, compute_shadow, compute_sun_hours, load_grid,
+    load_site, locate, shadow_at, sun_steps,
+)
+
+# A point in central Innsbruck on the EPSG:31254 grid.
+X, Y = 80_400.0, 236_600.0
+SIZE, CELL = 501, 1.0
+
+
+def write(path, values, step=CELL, x=X, y=Y, epsg=31254):
+    crs = osr.SpatialReference()
+    crs.ImportFromEPSG(epsg)
+    rows, columns = values.shape
+    with gdal.GetDriverByName("GTiff").Create(
+        str(path), columns, rows, 1, gdal.GDT_Float32
+    ) as raster:
+        raster.SetGeoTransform((x - columns * step / 2, step, 0, y + rows * step / 2, 0, -step))
+        raster.SetSpatialRef(crs)
+        band = raster.GetRasterBand(1)
+        band.SetNoDataValue(-9999)
+        band.WriteArray(values)
+
+
+def sun_run(root: Path, *, mountain=0.0, block=20.0) -> SunData:
+    """Flat ground at 600 m with a 20 by 20 m block in the middle."""
+    ground = np.full((SIZE, SIZE), 600.0)
+    surface = ground.copy()
+    surface[240:261, 240:261] += block
+    surface[0, 0] = -9999
+    write(root / "sun_terrain.tif", ground)
+    write(root / "sun_surface.tif", surface)
+    far = np.full((501, 501), 600.0)
+    if mountain:
+        far[400, :] += mountain  # 3 km south of the centre
+    write(root / "horizon.tif", far, step=20.0)
+    return SunData.in_directory(root)
+
+
+class SiteTest(unittest.TestCase):
+    def setUp(self):
+        directory = TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.root = Path(directory.name)
+        self.data = sun_run(self.root)
+        self.noon = datetime(2026, 12, 21, 11, 0, tzinfo=timezone.utc)
+
+    def test_location_includes_the_meridian_convergence(self):
+        location = locate(X, Y)
+        self.assertAlmostEqual(location.latitude, 47.26, delta=0.03)
+        self.assertAlmostEqual(location.longitude, 11.39, delta=0.03)
+        # East of the 10 degree 20 minute meridian, true north points west of grid north.
+        expected = -(location.longitude - (10 + 20 / 60)) * np.sin(np.radians(location.latitude))
+        self.assertAlmostEqual(location.north_bearing, expected, delta=0.02)
+        self.assertAlmostEqual(location.grid_azimuth(0), (location.north_bearing) % 360)
+
+    def test_winter_noon_shadow_of_the_block_points_north(self):
+        site = load_site(self.data)
+        shadow = shadow_at(site, self.noon)
+        self.assertEqual(shadow.cells[200, 250], 1, "40 m north of the block is shaded")
+        self.assertEqual(shadow.cells[300, 250], 0, "South of the block is sunny")
+        self.assertEqual(shadow.cells[250, 250], 0, "The roof is sunny")
+        self.assertEqual(shadow.cells[0, 0], SHADOW_NODATA)
+        self.assertFalse(shadow.below_horizon)
+        self.assertFalse(shadow.behind_mountains)
+        # 20 m at 19.3 degrees reach about 57 m beyond the block.
+        length = int((shadow.cells[:240, 250] == 1).sum())
+        self.assertAlmostEqual(length, 57, delta=3)
+
+    def test_night_and_mountains_shade_everything(self):
+        night = shadow_at(load_site(self.data), datetime(2026, 12, 21, 23, tzinfo=timezone.utc))
+        self.assertTrue(night.below_horizon)
+        self.assertEqual(night.cells[300, 250], 1)
+        with TemporaryDirectory() as directory:
+            behind = load_site(sun_run(Path(directory), mountain=1500.0))
+            shadow = shadow_at(behind, self.noon)
+        self.assertTrue(shadow.behind_mountains)
+        self.assertEqual(shadow.cells[300, 250], 1)
+
+    def test_sun_hours_fall_behind_the_block_and_behind_mountains(self):
+        steps = sun_steps(load_site(self.data), date(2026, 12, 21), 10)
+        daylight = sum(step.hours for step in steps)
+        result = compute_sun_hours(
+            self.data, self.root / "out", date(2026, 12, 21), 10, lambda: False, lambda _: None
+        )
+        with gdal.Open(str(result.raster)) as raster:
+            hours = raster.ReadAsArray()
+            self.assertEqual(raster.GetRasterBand(1).GetNoDataValue(), HOURS_NODATA)
+            self.assertIn("Land Tirol", raster.GetMetadataItem("ATTRIBUTION"))
+            # 100 m of surroundings are cut from every edge.
+            self.assertEqual(hours.shape, (301, 301))
+            self.assertAlmostEqual(raster.GetGeoTransform()[0], X - SIZE / 2 + 100)
+        self.assertAlmostEqual(float(hours[280, 150]), daylight, delta=0.05)
+        self.assertLess(float(hours[130, 150]), daylight - 2)
+        self.assertAlmostEqual(result.maximum_hours, daylight, delta=0.05)
+        self.assertTrue(result.skyline)
+        provenance = json.loads((result.directory / "sun.json").read_text("utf-8"))
+        self.assertEqual(provenance["date"], "2026-12-21")
+        self.assertTrue(provenance["mountain_skyline"])
+        with TemporaryDirectory() as directory:
+            low = compute_sun_hours(
+                sun_run(Path(directory), mountain=900.0), self.root / "out",
+                date(2026, 12, 21), 10, lambda: False, lambda _: None,
+            )
+        self.assertLess(low.maximum_hours, daylight - 1)
+
+    def test_shadow_run_writes_a_dated_file_and_never_reuses_a_folder(self):
+        results = [
+            compute_shadow(self.data, self.root / "out", self.noon, lambda: False, lambda _: None)
+            for _ in range(2)
+        ]
+        self.assertEqual(results[0].raster.name, "shadow_2026-12-21_1200.tif")
+        self.assertNotEqual(results[0].directory, results[1].directory)
+        self.assertGreater(results[0].share_shaded, 0)
+
+    def test_cancel_leaves_no_result(self):
+        out = self.root / "out"
+        self.assertIsNone(compute_sun_hours(
+            self.data, out, date(2026, 6, 21), 10, lambda: True, lambda _: None
+        ))
+        self.assertIsNone(compute_shadow(
+            self.data, out, self.noon, lambda: True, lambda _: None
+        ))
+        self.assertFalse(out.exists())
+
+    def test_without_a_skyline_file_the_result_says_so(self):
+        (self.root / "horizon.tif").unlink()
+        data = SunData.in_directory(self.root)
+        self.assertIsNone(data.horizon)
+        self.assertIsNone(load_site(data).horizon)
+
+    def test_missing_and_unsuitable_files_are_reported(self):
+        self.assertIsNone(SunData.in_directory(self.root / "nothing"))
+        with self.assertRaises(RunError) as caught:
+            load_grid(self.root / "nothing.tif")
+        self.assertEqual(caught.exception.code, RunErrorCode.MISSING_DATA)
+        (self.root / "broken.tif").write_bytes(b"not a raster")
+        write(self.root / "utm.tif", np.zeros((5, 5)), epsg=32632)
+        write(self.root / "other.tif", np.zeros((5, 5)))
+        for name in ("broken.tif", "utm.tif"):
+            with self.assertRaises(RunError) as caught:
+                load_grid(self.root / name)
+            self.assertEqual(caught.exception.code, RunErrorCode.INVALID_RASTER, name)
+        with self.assertRaises(RunError):
+            load_site(SunData(self.root / "other.tif", self.data.surface, None))
+        write(self.root / "empty.tif", np.full((SIZE, SIZE), -9999.0))
+        with self.assertRaises(RunError) as caught:
+            load_site(SunData(self.data.terrain, self.root / "empty.tif", None))
+        self.assertEqual(caught.exception.code, RunErrorCode.NO_COVERAGE)
+
+    def test_output_folder_that_is_a_file_is_reported(self):
+        (self.root / "file").write_text("x")
+        with self.assertRaises(RunError) as caught:
+            compute_shadow(
+                self.data, self.root / "file", self.noon, lambda: False, lambda _: None
+            )
+        self.assertEqual(caught.exception.code, RunErrorCode.OUTPUT)
+
+
+if __name__ == "__main__":
+    unittest.main()

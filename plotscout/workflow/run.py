@@ -28,14 +28,28 @@ from ..outputs.mesh import MAX_MESH_CELLS, write_mesh
 from ..outputs.model import MODIFICATIONS, DatasetOutput
 from ..outputs.orthophoto import write_orthophoto
 from ..outputs.plan import FILENAME as PLAN_FILENAME, write_plan
-from ..outputs.terrain import write_terrain
+from ..outputs.terrain import write_context, write_terrain
 from ..providers.tirol import (
-    BUILDINGS, DATASETS, MAX_BYTES, ORTHOPHOTO, ORTHOPHOTO_MAX_BYTES, PARCELS, SURFACE,
-    TERRAIN, TERRAIN_TIMEOUT_MS, FeatureQuery, TerrainQuery, orthophoto_query, surface_query,
-    terrain_query, validate_request,
+    BUILDINGS, DATASETS, HORIZON, MAX_BYTES, ORTHOPHOTO, ORTHOPHOTO_MAX_BYTES, PARCELS,
+    SUN_SURFACE, SUN_TERRAIN, SURFACE, TERRAIN, TERRAIN_TIMEOUT_MS, FeatureQuery,
+    TerrainQuery, horizon_query, orthophoto_query, sun_query, surface_query, terrain_query,
+    validate_request,
 )
 from .download import Download
 from .features import FeatureDownload
+
+# Elevation grids written whole, without the polygon mask.
+_CONTEXT_ROLES = {
+    SUN_TERRAIN.dataset_id: "sun_terrain",
+    SUN_SURFACE.dataset_id: "sun_surface",
+    HORIZON.dataset_id: "horizon",
+}
+# Inputs of the sun calculation, loaded hidden.
+_HIDDEN_ROLES = frozenset(_CONTEXT_ROLES.values())
+
+
+ROLE_PROPERTY = "plotscout/role"
+RUN_PROPERTY = "plotscout/run"
 
 
 @dataclass(frozen=True)
@@ -86,6 +100,11 @@ def _write_job(task, run, source, from_cache, stage, canceled) -> DatasetOutput 
         if isinstance(job.query, FeatureQuery):
             result = write_features(
                 run.request, job.query, source, output, from_cache=from_cache, canceled=canceled
+            )
+        elif job.spec.dataset_id in _CONTEXT_ROLES:
+            result = write_context(
+                job.query, source, output, from_cache=from_cache, canceled=canceled,
+                spec=job.spec, role=_CONTEXT_ROLES[job.spec.dataset_id],
             )
         elif job.spec == ORTHOPHOTO:
             result = write_orthophoto(
@@ -247,6 +266,10 @@ class RunController(QObject):
                 query = surface_query(request, endpoint)
             elif spec == ORTHOPHOTO:
                 query = orthophoto_query(request, endpoint)
+            elif spec in (SUN_TERRAIN, SUN_SURFACE):
+                query = sun_query(request, endpoint, surface=spec == SUN_SURFACE)
+            elif spec == HORIZON:
+                query = horizon_query(request, endpoint)
             else:
                 query = FeatureQuery(endpoint, spec, request.study_area.bounds)
             jobs.append(_Job(spec, query))
@@ -369,13 +392,16 @@ class RunController(QObject):
             "flood_zones": ("Flood hazard zones (rivers)", "Gefahrenzonen (Flüsse)"),
             "flood_areas": ("Flood function areas", "Funktionsbereiche (Hochwasser)"),
             "orthophoto": ("Orthophoto", "Orthofoto"),
+            "sun_terrain": ("Sun data: terrain", "Sonnendaten: Gelände"),
+            "sun_surface": ("Sun data: surface", "Sonnendaten: Oberfläche"),
+            "horizon": ("Sun data: mountains", "Sonnendaten: Berge"),
         }
         layers = []
         for result in run.outputs:
             for item in result.files:
                 path = directory / item.filename
                 title = titles[item.role][german]
-                if item.role in ("terrain", "surface"):
+                if item.role in ("terrain", "surface", "sun_terrain", "sun_surface"):
                     resolution = f"{result.metadata['resolution_m']:g}"
                     title += f" {resolution.replace('.', ',') if german else resolution} m"
                 if item.layer_name is None:
@@ -411,6 +437,8 @@ class RunController(QObject):
                             "PlotScout", Qgis.MessageLevel.Warning,
                         )
                 _apply_style(layer, item.role)
+                layer.setCustomProperty(ROLE_PROPERTY, item.role)
+                layer.setCustomProperty(RUN_PROPERTY, str(directory))
                 layers.append((item.role, layer))
             if result.cache_warning:
                 QgsMessageLog.logMessage(
@@ -423,7 +451,8 @@ class RunController(QObject):
             # On top, so that a base map never covers the results.
             group = tree.insertGroup(0, "PlotScout")
         order = ["figure_ground", "roads", "buildings", "parcels", "contours", "flood_areas",
-                 "flood_zones", "zoning", "slope", "aspect", "surface", "terrain", "orthophoto"]
+                 "flood_zones", "zoning", "slope", "aspect", "surface", "terrain", "orthophoto",
+                 "sun_surface", "sun_terrain", "horizon"]
         layers.sort(key=lambda entry: order.index(entry[0]))
         self._project.addMapLayers([layer for _, layer in layers], False)
         has_photo = any(role == "orthophoto" for role, _ in layers)
@@ -431,7 +460,8 @@ class RunController(QObject):
         for role, layer in layers:
             node = group.addLayer(layer)
             if (
-                has_photo and role in {"terrain", "surface", "slope", "aspect"}
+                role in _HIDDEN_ROLES
+                or has_photo and role in {"terrain", "surface", "slope", "aspect"}
                 or has_figure and role == "buildings"
             ):
                 node.setItemVisibilityChecked(False)
