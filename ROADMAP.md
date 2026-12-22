@@ -31,8 +31,6 @@ The MVP includes buildings, roads and paths, an orthophoto, terrain, contours, s
 
 ## Next work items
 
-Compared on 2026-12-22 with the installed plugin “Geländemodell Tirol” 0.94 (GPL-2.0-or-later), from its dock, README and metadata. It focuses on terrain exports for CAD, 3D printing and laser cutting. PlotScout focuses on GIS layers and already covers buildings, roads, figure-ground, slope, aspect and polygon areas, which the other plugin does not list. Write own code; agree on any reuse or cooperation with its author first.
-
 | Priority | Item | Why |
 |---|---|---|
 | Done | Base map button in the dock (basemap.at, hillshade or orthophoto preview) | An empty project gives no way to find the site. |
@@ -46,8 +44,6 @@ Compared on 2026-12-22 with the installed plugin “Geländemodell Tirol” 0.94
 | Done | Scaled plan or PDF layout with the required credit | Printable site plan. |
 | Done | Parcels, zoning and river flood layers | High value for architects. |
 | Open | Torrent and avalanche hazard zones (WLV) | Only a national download and map service is offered. |
-
-Laser-cut layer models and print-ready solids are the other plugin's strength. Consider them only after agreeing with its author.
 
 ### M1 integration
 

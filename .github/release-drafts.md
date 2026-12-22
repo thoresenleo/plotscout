@@ -52,4 +52,4 @@ The catalog reads its listing from `metadata.txt` inside the ZIP, so there is no
 
 Note for the reviewer, if a comment is useful:
 
-> PlotScout is an experimental plugin for site studies in Tyrol, Austria. It requests data only after the user presses Start, from the TIRIS services of Land Tirol. It bundles no binaries or datasets and needs no packages beyond QGIS 3.44 LTR. Desktop testing covers Windows only. Compared with the existing “Geländemodell Tirol” plugin, which exports terrain models, PlotScout assembles a polygon-clipped study of terrain analyses, buildings, roads and orthophoto as editable QGIS layers.
+> PlotScout is an experimental plugin for site studies in Tyrol, Austria. It requests data only after the user presses Start, from the TIRIS services of Land Tirol. It bundles no binaries or datasets and needs no packages beyond QGIS 3.44 LTR. Desktop testing covers Windows only.

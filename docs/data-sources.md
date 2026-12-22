@@ -175,7 +175,6 @@ Still missing: sender name, contact address, public project URL, optional catalo
 
 ## Related projects
 
-- **Geländemodell Tirol** uses tiris terrain and orthophotos for rectangle-based exports. Compare coverage identifiers, reprojection choices and cancellation behavior before M2. Review version 1.2's additional license terms before reusing code. [Plugin and source repository](https://plugins.qgis.org/plugins/gelaende_tirol/), [version 1.2](https://plugins.qgis.org/plugins/gelaende_tirol/version/1.2/)
 - **QuickOSM** already handles Overpass querying and OSM relations. Evaluate its Processing integration if OSM support is requested. [QuickOSM](https://plugins.qgis.org/plugins/QuickOSM/)
 - **AutoContour** covers contour, slope and aspect generation. Compare its outputs with PlotScout’s synthetic fixture expectations and reuse QGIS Processing for the actual algorithms. [AutoContour](https://plugins.qgis.org/plugins/autocontour/)
 - **QuickMapServices** already solves general service discovery and basemap insertion. [QuickMapServices](https://plugins.qgis.org/plugins/quick_map_services/)
