@@ -13,16 +13,13 @@ MAX_MESH_CELLS = 1_000_000
 CHUNK = 50_000
 
 
-def _mesh(path: Path) -> tuple[np.ndarray, np.ndarray]:
-    """Vertices at cell centres in EPSG:31254 metres and triangles facing up."""
-    with gdal.Open(str(path)) as raster:
-        left, step, _, top, _, _ = raster.GetGeoTransform()
-        band = raster.GetRasterBand(1)
-        heights = band.ReadAsArray().astype(np.float64)
-        valid = np.isfinite(heights) & (heights != band.GetNoDataValue())
+def grid_mesh(
+    heights: np.ndarray, valid: np.ndarray, x: float, y: float, spacing: float
+) -> tuple[np.ndarray, np.ndarray]:
+    """Vertices on a north-up grid starting at x, y and triangles facing up."""
     rows, columns = np.nonzero(valid)
     vertices = np.column_stack((
-        left + (columns + 0.5) * step, top - (rows + 0.5) * step, heights[rows, columns]
+        x + columns * spacing, y - rows * spacing, heights[rows, columns]
     ))
     index = np.full(heights.shape, -1, dtype=np.int64)
     index[rows, columns] = np.arange(len(rows))
@@ -44,6 +41,16 @@ def _mesh(path: Path) -> tuple[np.ndarray, np.ndarray]:
         triangles.append(np.stack([corner[one_gap] for corner in corners], axis=-1))
     faces = np.concatenate(triangles)
     return vertices, faces[(faces >= 0).all(axis=1)]
+
+
+def _mesh(path: Path) -> tuple[np.ndarray, np.ndarray]:
+    """Vertices at cell centres in EPSG:31254 metres and triangles facing up."""
+    with gdal.Open(str(path)) as raster:
+        left, step, _, top, _, _ = raster.GetGeoTransform()
+        band = raster.GetRasterBand(1)
+        heights = band.ReadAsArray().astype(np.float64)
+        valid = np.isfinite(heights) & (heights != band.GetNoDataValue())
+    return grid_mesh(heights, valid, left + step / 2, top - step / 2, step)
 
 
 def _write_obj(path: Path, vertices, faces, credit: str, canceled) -> None:

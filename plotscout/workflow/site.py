@@ -23,6 +23,7 @@ from ..contracts import RunError, RunErrorCode
 from ..design.building import (
     Design, Figures, burn_in, cells_inside, clean_ring, figures, shape_of,
 )
+from ..outputs.scene import SceneSummary, read_footprints, write_scene
 from ..providers.tirol import ATTRIBUTION, HORIZONTAL_CRS, LICENSE_URL, SUN_BUFFER_M
 
 SHADOW_NODATA = 255
@@ -550,3 +551,36 @@ def compute_impact(
     })
     progress(100)
     return impact
+
+
+def compute_scene(
+    data: SunData | None, terrain_path: Path | None,
+    buildings: tuple[Path, str | None] | None, design: Design | None, root: Path,
+    keep_coordinates: bool,
+    canceled: Callable[[], bool], progress: Callable[[float], None],
+) -> SceneSummary | None:
+    """Export the surroundings from the sun data, or else the study area terrain."""
+    if data is not None:
+        terrain = load_grid(data.terrain)
+        surface = load_grid(data.surface).heights
+        if surface.shape != terrain.heights.shape:
+            raise RunError(RunErrorCode.INVALID_RASTER)
+    elif terrain_path is not None:
+        terrain = load_grid(terrain_path)
+        surface = None
+    else:
+        raise RunError(RunErrorCode.MISSING_DATA)
+    ground = None
+    if design is not None:
+        ground = figures(design, terrain.heights, terrain.transform).ground_level_m
+        if ground is None:
+            raise RunError(RunErrorCode.OUTSIDE_DATA)
+    footprints = [] if buildings is None else read_footprints(*buildings)
+    progress(20)
+    directory = new_result_directory(root, "scene")
+    return write_scene(
+        directory, terrain.heights, terrain.transform, surface=surface,
+        footprints=footprints, design=design, ground_level_m=ground,
+        keep_coordinates=keep_coordinates, credit=f"{CREDIT} {LICENSE_URL}",
+        canceled=canceled, progress=progress,
+    )
