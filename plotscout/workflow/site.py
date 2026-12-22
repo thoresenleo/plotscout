@@ -20,6 +20,9 @@ from ..analysis.shadow import (
 )
 from ..analysis.sun import SunPosition, day_samples, sun_position, to_local
 from ..contracts import RunError, RunErrorCode
+from ..design.building import (
+    Design, Figures, burn_in, cells_inside, clean_ring, figures, shape_of,
+)
 from ..providers.tirol import ATTRIBUTION, HORIZONTAL_CRS, LICENSE_URL, SUN_BUFFER_M
 
 SHADOW_NODATA = 255
@@ -28,6 +31,10 @@ HOURS_NODATA = -9999.0
 KEEP_BUFFER_M = SUN_BUFFER_M / 2
 # The mountain skyline is seen from this far above the ground at the centre.
 OBSERVER_ABOVE_M = 2.0
+# A loss of sun from this many hours a day counts as noticeable.
+NOTICEABLE_HOURS = 0.5
+# Ground this close to a neighbouring building counts as part of it.
+NEIGHBOUR_MARGIN_M = 2.0
 CREDIT = f"{ATTRIBUTION} (CC BY 4.0), modified"
 
 
@@ -382,3 +389,164 @@ def compute_sun_hours(
         maximum_hours=float(known.max()) if known.size else 0.0,
         skyline=site.horizon is not None,
     )
+
+
+@dataclass(frozen=True)
+class Impact:
+    """What a design takes away from its surroundings on one day."""
+
+    directory: Path
+    loss: Path
+    hours: Path
+    new_shadow: Path
+    day: date
+    when: datetime
+    figures: Figures
+    # Ground and roofs outside the design that lose a noticeable amount of sun.
+    lost_area_m2: float
+    worst_loss_h: float
+    # Shaded at the chosen time only because of the design.
+    new_shadow_m2: float
+    # None without a buildings layer.
+    neighbours: int | None = None
+    neighbours_affected: int | None = None
+    neighbour_worst_h: float | None = None
+    skyline: bool = True
+
+
+def check_design_area(site: Site, design: Design) -> None:
+    """The design must lie well inside the sun data, with room for shadows."""
+    xmin, ymin, xmax, ymax = site.surface.bounds
+    if not all(
+        xmin + KEEP_BUFFER_M / 2 <= x <= xmax - KEEP_BUFFER_M / 2
+        and ymin + KEEP_BUFFER_M / 2 <= y <= ymax - KEEP_BUFFER_M / 2
+        for x, y in design.footprint
+    ):
+        raise RunError(RunErrorCode.OUTSIDE_DATA)
+
+
+def neighbour_losses(
+    site: Site, loss: np.ndarray, covered: np.ndarray,
+    neighbours: list[tuple[tuple[float, float], ...]],
+) -> list[float]:
+    """Largest loss of sun on and around each building that the design leaves standing."""
+    reach = int(np.ceil(NEIGHBOUR_MARGIN_M / site.surface.cell))
+    worst = []
+    for ring in neighbours:
+        ring = clean_ring(ring)
+        if len(ring) < 3:
+            continue
+        xs, ys = [p[0] for p in ring], [p[1] for p in ring]
+        margin = NEIGHBOUR_MARGIN_M
+        box = (
+            (min(xs) - margin, min(ys) - margin), (max(xs) + margin, min(ys) - margin),
+            (max(xs) + margin, max(ys) + margin), (min(xs) - margin, max(ys) + margin),
+        )
+        found = cells_inside(box, site.surface.transform, loss.shape)
+        outline = cells_inside(ring, site.surface.transform, loss.shape)
+        if found is None or outline is None:
+            continue
+        window, _, _, _ = found
+        near = np.zeros(loss.shape, dtype=bool)
+        inner_window, mask, _, _ = outline
+        near[inner_window] = mask
+        if not near.any() or (near & covered).sum() > near.sum() / 2:
+            # Replaced by the design.
+            continue
+        grown = near.copy()
+        for _ in range(reach):
+            step = grown.copy()
+            step[1:] |= grown[:-1]
+            step[:-1] |= grown[1:]
+            step[:, 1:] |= grown[:, :-1]
+            step[:, :-1] |= grown[:, 1:]
+            grown = step
+        values = loss[window][grown[window] & ~covered[window]]
+        values = values[np.isfinite(values)]
+        if values.size:
+            worst.append(float(values.max()))
+    return worst
+
+
+def compute_impact(
+    data: SunData, design: Design, neighbours: list | None, root: Path, day: date,
+    when: datetime, step_minutes: float,
+    canceled: Callable[[], bool], progress: Callable[[float], None],
+) -> Impact | None:
+    """Compare sun and shadow with and without the design."""
+    site = load_site(data)
+    check_design_area(site, design)
+    result = figures(design, site.terrain.heights, site.terrain.transform)
+    if result.ground_level_m is None:
+        raise RunError(RunErrorCode.OUTSIDE_DATA)
+    shape = shape_of(design, result.ground_level_m)
+    built, covered = burn_in(shape, site.surface.heights, site.surface.transform)
+
+    before = hours_on(site, day, step_minutes, canceled=canceled,
+                      progress=lambda percent: progress(percent * 0.45))
+    if before is None:
+        return None
+    after = hours_on(site, day, step_minutes, surface=built, canceled=canceled,
+                     progress=lambda percent: progress(45 + percent * 0.45))
+    if after is None:
+        return None
+    loss = np.maximum(before - after, 0)
+    loss[covered] = np.nan
+    now = shadow_at(site, when, canceled=canceled)
+    then = shadow_at(site, when, surface=built, canceled=canceled)
+    if now is None or then is None:
+        return None
+    new = ((then.cells == 1) & (now.cells == 0) & ~covered).astype(np.uint8)
+    new[then.cells == SHADOW_NODATA] = SHADOW_NODATA
+
+    worst = None if neighbours is None else neighbour_losses(site, loss, covered, neighbours)
+    local = to_local(when)
+    directory = new_result_directory(root, "design")
+    loss_path = directory / f"sun_loss_{day:%Y-%m-%d}.tif"
+    hours_path = directory / f"sun_hours_with_design_{day:%Y-%m-%d}.tif"
+    shadow_path = directory / f"new_shadow_{local:%Y-%m-%d_%H%M}.tif"
+    cell_area = site.surface.cell**2
+    inner_loss, transform = _inner(site, loss)
+    known = inner_loss[np.isfinite(inner_loss)]
+    write_raster(loss_path, inner_loss, transform, nodata=HOURS_NODATA,
+                 description="Hours of sun taken away by the design")
+    write_raster(hours_path, _inner(site, after)[0], transform, nodata=HOURS_NODATA,
+                 description="Hours of direct sun with the design, without clouds")
+    inner_new = _inner(site, new)[0]
+    write_raster(shadow_path, inner_new, transform, nodata=SHADOW_NODATA,
+                 description="Shaded only because of the design")
+    impact = Impact(
+        directory, loss_path, hours_path, shadow_path, day, local, result,
+        lost_area_m2=float(np.count_nonzero(known >= NOTICEABLE_HOURS - 1e-6)) * cell_area,
+        worst_loss_h=float(known.max()) if known.size else 0.0,
+        new_shadow_m2=float(np.count_nonzero(inner_new == 1)) * cell_area,
+        neighbours=None if worst is None else len(worst),
+        neighbours_affected=None if worst is None else sum(
+            value >= NOTICEABLE_HOURS - 1e-6 for value in worst
+        ),
+        neighbour_worst_h=None if worst is None else max(worst, default=0.0),
+        skyline=site.horizon is not None,
+    )
+    write_json(directory / "design.json", {
+        **_provenance(site, data),
+        "date": day.isoformat(), "local_time": local.isoformat(timespec="minutes"),
+        "step_minutes": step_minutes, "design": design.as_dict(),
+        "figures": {
+            "footprint_m2": round(result.footprint_m2, 1),
+            "gross_floor_area_m2": round(result.floor_area_m2, 1),
+            "volume_above_m3": round(result.volume_above_m3, 1),
+            "volume_below_m3": round(result.volume_below_m3, 1),
+            "ground_floor_level_m": result.ground_level_m,
+            "eaves_height_m": round(result.eaves_height_m, 2),
+            "top_height_m": round(result.top_height_m, 2),
+            "excavation_m3": None if result.cut_m3 is None else round(result.cut_m3, 1),
+            "fill_m3": None if result.fill_m3 is None else round(result.fill_m3, 1),
+        },
+        "area_losing_sun_m2": round(impact.lost_area_m2, 1),
+        "largest_loss_h": round(impact.worst_loss_h, 2),
+        "new_shadow_at_time_m2": round(impact.new_shadow_m2, 1),
+        "neighbouring_buildings": impact.neighbours,
+        "neighbouring_buildings_affected": impact.neighbours_affected,
+    })
+    progress(100)
+    return impact

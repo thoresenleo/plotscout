@@ -17,9 +17,10 @@ except ModuleNotFoundError as error:
 import numpy as np
 
 from plotscout.contracts import RunError, RunErrorCode
+from plotscout.design.building import Design, rectangle
 from plotscout.workflow.site import (
-    HOURS_NODATA, SHADOW_NODATA, SunData, compute_shadow, compute_sun_hours, load_grid,
-    load_site, locate, shadow_at, sun_steps,
+    HOURS_NODATA, SHADOW_NODATA, SunData, compute_impact, compute_shadow, compute_sun_hours,
+    load_grid, load_site, locate, shadow_at, sun_steps,
 )
 
 # A point in central Innsbruck on the EPSG:31254 grid.
@@ -174,6 +175,71 @@ class SiteTest(unittest.TestCase):
                 self.data, self.root / "file", self.noon, lambda: False, lambda _: None
             )
         self.assertEqual(caught.exception.code, RunErrorCode.OUTPUT)
+
+
+class ImpactTest(unittest.TestCase):
+    """A 12 m block south of one neighbour and far from another, in December."""
+
+    NEIGHBOURS = [
+        list(rectangle(X, Y + 18, 10, 8)),     # just north of the design
+        list(rectangle(X - 90, Y - 90, 10, 8)),  # far to the south west
+        list(rectangle(X, Y, 6, 6)),           # inside the footprint: replaced
+    ]
+
+    def setUp(self):
+        directory = TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.root = Path(directory.name)
+        self.data = sun_run(self.root, block=0)
+        self.design = Design(rectangle(X, Y, 14, 10), floors=4, floor_height_m=3.0)
+        self.noon = datetime(2026, 12, 21, 11, 0, tzinfo=timezone.utc)
+
+    def impact(self, design=None, neighbours=NEIGHBOURS, **kwargs):
+        return compute_impact(
+            self.data, design or self.design, neighbours, self.root / "out",
+            date(2026, 12, 21), self.noon, 10,
+            kwargs.get("canceled", lambda: False), lambda _: None,
+        )
+
+    def test_reports_lost_sun_new_shadow_and_the_affected_neighbour(self):
+        result = self.impact()
+        self.assertEqual(result.figures.ground_level_m, 600)
+        self.assertAlmostEqual(result.figures.footprint_m2, 140)
+        self.assertGreater(result.lost_area_m2, 200)
+        self.assertGreater(result.worst_loss_h, 3)
+        # 12 m at 19 degrees: a shadow about 34 m long and 14 m wide at noon.
+        self.assertAlmostEqual(result.new_shadow_m2, 14 * 34, delta=120)
+        self.assertEqual((result.neighbours, result.neighbours_affected), (2, 1))
+        self.assertGreater(result.neighbour_worst_h, 3)
+        with gdal.Open(str(result.loss)) as raster:
+            loss = raster.ReadAsArray()
+            self.assertEqual(raster.GetRasterBand(1).GetNoDataValue(), HOURS_NODATA)
+        self.assertEqual(loss[150, 150], HOURS_NODATA, "Under the design")
+        self.assertGreater(loss[135, 150], 3, "North of the design")
+        self.assertEqual(loss[180, 150], 0, "South of the design")
+        with gdal.Open(str(result.new_shadow)) as raster:
+            new = raster.ReadAsArray()
+        self.assertEqual((new[130, 150], new[180, 150], new[150, 150]), (1, 0, 0))
+        report = json.loads((result.directory / "design.json").read_text("utf-8"))
+        self.assertEqual(report["design"]["floors"], 4)
+        self.assertEqual(report["neighbouring_buildings_affected"], 1)
+        self.assertEqual(report["figures"]["excavation_m3"], 42.0)
+
+    def test_without_a_buildings_layer_neighbours_are_unknown(self):
+        result = self.impact(neighbours=None)
+        self.assertIsNone(result.neighbours)
+        self.assertIsNone(result.neighbour_worst_h)
+
+    def test_design_outside_the_sun_data_is_refused(self):
+        for centre in ((X + 500, Y), (X + 230, Y)):
+            with self.assertRaises(RunError) as caught:
+                self.impact(Design(rectangle(*centre, 10, 10)))
+            self.assertEqual(caught.exception.code, RunErrorCode.OUTSIDE_DATA)
+        self.assertFalse((self.root / "out").exists())
+
+    def test_cancel_writes_nothing(self):
+        self.assertIsNone(self.impact(canceled=lambda: True))
+        self.assertFalse((self.root / "out").exists())
 
 
 if __name__ == "__main__":
