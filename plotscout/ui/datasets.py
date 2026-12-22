@@ -5,17 +5,17 @@ from collections.abc import Callable
 from math import ceil
 from pathlib import Path
 
-from qgis.core import QgsProject
+from qgis.core import QgsProject, QgsSettings
 from qgis.gui import QgsFileWidget
 from qgis.PyQt.QtCore import QObject, Qt, pyqtSignal
 from qgis.PyQt.QtWidgets import (
     QCheckBox,
     QComboBox,
+    QDoubleSpinBox,
     QGroupBox,
     QLabel,
     QProgressBar,
     QPushButton,
-    QSpinBox,
     QVBoxLayout,
     QWidget,
 )
@@ -121,6 +121,8 @@ _RUNNING = {
     RunStage.CANCELING: ("Canceling…", "Abbruch läuft …"),
 }
 
+
+_SETTINGS = "PlotScout/dock/"
 
 _DATASET_LABELS = {
     TERRAIN.dataset_id: ("Terrain model", "Geländemodell"),
@@ -249,10 +251,12 @@ class DatasetControls(QObject):
             self._choices[kind] = option
             analyses.addWidget(option)
         self._interval_label = QLabel(label("Contour interval", "Höhenlinienabstand"))
-        self._interval = QSpinBox()
+        self._interval = QDoubleSpinBox()
         self._interval.setObjectName("PlotScoutContourInterval")
-        self._interval.setRange(1, 1000)
-        self._interval.setValue(10)
+        self._interval.setDecimals(1)
+        self._interval.setRange(0.5, 1000)
+        self._interval.setSingleStep(0.5)
+        self._interval.setValue(1)
         self._interval.setSuffix(" m")
         self._interval_label.setBuddy(self._interval)
         analyses.addWidget(self._interval_label)
@@ -346,6 +350,7 @@ class DatasetControls(QObject):
         project = QgsProject.instance()
         project.fileNameChanged.connect(self._suggest_folder)
         project.cleared.connect(self._suggest_folder)
+        self._restore_settings()
         self._suggest_folder()
 
     def set_study_area(self, area: StudyArea | None) -> None:
@@ -375,8 +380,45 @@ class DatasetControls(QObject):
     def _suggest_folder(self) -> None:
         filename = QgsProject.instance().fileName()
         path = Path(filename)
-        self._folder.setFilePath(str(path.parent / "PlotScout") if path.is_absolute() else "")
+        self._folder.setFilePath(
+            str(path.parent / "PlotScout") if path.is_absolute()
+            else QgsSettings().value(_SETTINGS + "folder", "", type=str)
+        )
         self._input_changed()
+
+    def _checkboxes(self) -> tuple[QCheckBox, ...]:
+        return (
+            *self._datasets.values(), *self._choices.values(), self._figure, self._heights,
+            self._dxf, *self._meshes.values(),
+        )
+
+    def _combos(self) -> tuple[tuple[QComboBox, type], ...]:
+        return (
+            (self._terrain_resolution, float), (self._photo_resolution, float), (self._plan, str),
+        )
+
+    def _save_settings(self) -> None:
+        """Remember the choices of a started run in the local QGIS profile."""
+        settings = QgsSettings()
+        for option in self._checkboxes():
+            settings.setValue(_SETTINGS + option.objectName(), option.isChecked())
+        for combo, _ in self._combos():
+            settings.setValue(_SETTINGS + combo.objectName(), combo.currentData())
+        settings.setValue(_SETTINGS + self._interval.objectName(), self._interval.value())
+        settings.setValue(_SETTINGS + "folder", self._folder.filePath())
+
+    def _restore_settings(self) -> None:
+        settings = QgsSettings()
+        for option in self._checkboxes():
+            key = _SETTINGS + option.objectName()
+            option.setChecked(settings.value(key, option.isChecked(), type=bool))
+        for combo, kind in self._combos():
+            key = _SETTINGS + combo.objectName()
+            index = combo.findData(settings.value(key, combo.currentData(), type=kind))
+            if index >= 0:
+                combo.setCurrentIndex(index)
+        key = _SETTINGS + self._interval.objectName()
+        self._interval.setValue(settings.value(key, self._interval.value(), type=float))
 
     def _raster_size(self) -> tuple[str, str]:
         """Describe the requested rasters and name an exceeded limit, before any download."""
@@ -472,6 +514,7 @@ class DatasetControls(QObject):
         if self._busy:
             self._controller.cancel()
         elif self._button.isEnabled() and self._study_area is not None:
+            self._save_settings()
             self._controller.start(RunRequest(
                 self._study_area,
                 REGION_ID,

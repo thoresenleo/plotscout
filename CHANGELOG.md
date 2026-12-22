@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- Contour interval now starts at 1 m (before: 10 m) and can be set down to 0.5 m.
+- The dock remembers datasets, analyses, resolutions, output settings and the output folder of the last started run in the local QGIS profile. A saved project still suggests its own `PlotScout` folder.
+
 ## 0.1.0
 
 - Add cadastral parcels (kept whole, labelled with their numbers), the zoning plan, and river flood hazard zones and function areas. Torrent and avalanche zones are not included.

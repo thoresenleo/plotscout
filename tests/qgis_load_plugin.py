@@ -90,7 +90,7 @@ def verify_datasets(dock: QDockWidget, live: bool) -> str:
         analysis = dock.findChild(QCheckBox, f"PlotScoutAnalysis_{kind}")
         assert analysis is not None and not analysis.isChecked(), kind
         analysis.setChecked(True)
-    dock.findChild(QSpinBox, "PlotScoutContourInterval").setValue(2)
+    dock.findChild(QDoubleSpinBox, "PlotScoutContourInterval").setValue(2)
     dock.findChild(QCheckBox, "PlotScoutDxf").setChecked(True)
     terrain_resolution = dock.findChild(QComboBox, "PlotScoutTerrainResolution")
     terrain_resolution.setCurrentIndex(terrain_resolution.findData(1.0))
