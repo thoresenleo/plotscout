@@ -17,7 +17,7 @@ from qgis.core import (
     QgsSingleSymbolRenderer, QgsTask, QgsTextBufferSettings, QgsTextFormat, QgsVectorLayer,
     QgsVectorLayerSimpleLabeling,
 )
-from qgis.PyQt.QtCore import QObject, pyqtSignal
+from qgis.PyQt.QtCore import QObject, QTimer, pyqtSignal
 
 from ..cache.datasets import DatasetCache
 from ..contracts import DatasetSpec, RunError, RunErrorCode, RunRequest, RunStage, RunStatus
@@ -327,7 +327,17 @@ class RunController(QObject):
             if run.directory is not None:
                 self._publish(run)
             else:
-                self._next(run)
+                # A task added from inside another task's completion can stay
+                # queued forever in QGIS, so the next job starts from the event loop.
+                QTimer.singleShot(0, lambda: self._continue(run))
+
+    def _continue(self, run: _Run) -> None:
+        if self._run is not run:
+            return
+        if run.canceled.is_set():
+            self._finish(RunStatus(RunStage.CANCELED, output=run.directory))
+        else:
+            self._next(run)
 
     def _download(self, run: _Run) -> None:
         try:
