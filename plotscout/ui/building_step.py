@@ -21,7 +21,7 @@ from ..aoi.selection import TYROL_CRS
 from ..contracts import RunError, StudyArea, StudyAreaError
 from ..design.building import (
     BASEMENT_FLOORS, FLAT, FLOOR_HEIGHT_M, FLOORS, GABLE, PITCH_DEG, SLAB_M, WORKING_SPACE_M,
-    Design, DesignError, clean_ring, figures, rectangle, validate,
+    Design, DesignError, clean_ring, figures, mean_terrain, rectangle, validate,
 )
 from ..outputs.scene import read_footprints
 from ..outputs.site_layers import (
@@ -206,8 +206,8 @@ class BuildingStep(QWidget):
         for spin in (self._floors, self._floor_height, self._pitch, self._basement,
                      self._basement_height, self._slab, self._space, self._level):
             spin.valueChanged.connect(self._input)
-        for box in (self._across, self._automatic):
-            box.toggled.connect(self._input)
+        self._across.toggled.connect(self._input)
+        self._automatic.toggled.connect(self._level_mode_changed)
         self._roof.currentIndexChanged.connect(self._input)
         sun.moment_changed.connect(self._update_moment)
         context.calculations.busy_changed.connect(lambda _busy: self._update_buttons())
@@ -222,9 +222,12 @@ class BuildingStep(QWidget):
     def design(self) -> Design | None:
         return self._design
 
-    def _shape_changed(self, *_args) -> None:
+    def cancel_drawing(self) -> None:
         if self._tool is not None:
             self._tool.cancel()
+
+    def _shape_changed(self, *_args) -> None:
+        self.cancel_drawing()
         sized = self._shape.currentData() == "sized"
         self._size_controls.setVisible(sized)
         self._draw.setText(
@@ -296,6 +299,18 @@ class BuildingStep(QWidget):
             slab_m=self._slab.value(),
             working_space_m=self._space.value(),
         )
+
+    def _level_mode_changed(self, automatic: bool) -> None:
+        """A typed level starts from the level taken from the terrain."""
+        if not automatic and not self._loading and self._design is not None:
+            terrain = self._terrain()
+            if terrain is not None:
+                level = mean_terrain(self._design, terrain.heights, terrain.transform)
+                if level is not None:
+                    self._level.blockSignals(True)
+                    self._level.setValue(level)
+                    self._level.blockSignals(False)
+        self._input()
 
     def _input(self, *_args) -> None:
         self._gable.setVisible(self._roof.currentData() == GABLE)
@@ -399,7 +414,8 @@ class BuildingStep(QWidget):
             rows.append(label("Height: {v} m", "Höhe: {v} m").format(
                 v=number(result.top_height_m, 2)))
         if result.ground_level_m is not None:
-            rows.append(label("Ground floor: {v} m", "Erdgeschoss: {v} m ü. A.").format(
+            rows.append(label("Ground floor level: {v} m above sea level",
+                              "Erdgeschoss: {v} m ü. A.").format(
                 v=number(result.ground_level_m, 2)))
         if result.cut_m3 is not None:
             rows.append(label("Excavation: {c} m³ · fill: {f} m³",

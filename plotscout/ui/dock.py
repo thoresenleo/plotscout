@@ -158,6 +158,9 @@ class PlotScoutDock(QDockWidget):
         for signal in (project.layersAdded, project.layersRemoved, project.cleared):
             signal.connect(self._refresh_steps)
         self._set_layer(self._layer_picker.currentLayer())
+        if self._method is not None:
+            # An empty project has no polygon to select, drawing always works.
+            self._method.setCurrentIndex(self._method.findData("rectangle"))
         self._refresh_steps()
         self._steps.open("site")
 
@@ -457,6 +460,8 @@ class PlotScoutDock(QDockWidget):
     def closeEvent(self, event) -> None:
         if self._map_tool is not None:
             self._map_tool.cancel()
+        if self._job is not None:
+            self._building.cancel_drawing()
         super().closeEvent(event)
 
     def dispose(self) -> None:

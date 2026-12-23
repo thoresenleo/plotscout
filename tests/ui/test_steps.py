@@ -26,7 +26,7 @@ from qgis.PyQt.QtWidgets import (
 from qgis.testing import start_app
 
 from plotscout.contracts import StudyArea
-from plotscout.design.building import rectangle
+from plotscout.design.building import mean_terrain, rectangle
 from plotscout.ui.dock import PlotScoutDock
 from plotscout.workflow.compute import ComputeJob
 from plotscout.workflow.run import ROLE_PROPERTY, RUN_PROPERTY
@@ -247,13 +247,67 @@ class StepsTest(unittest.TestCase):
         self.assertIn("crosses", self.child(dock, QLabel, "PlotScoutDesignFigures").text())
         self.assertFalse(self.project.readEntry("PlotScout", "design", "")[1])
 
+    def test_first_use_starts_with_drawing_and_captures_do_not_chain(self):
+        dock = self.open_dock()
+        method = self.child(dock, QComboBox, "PlotScoutAreaMethod")
+        self.assertEqual(method.currentData(), "rectangle")
+        start = self.canvas.mapTool()
+
+        self.child(dock, QPushButton, "PlotScoutCaptureArea").click()
+        area_tool = self.canvas.mapTool()
+        self.child(dock, QPushButton, "PlotScoutDesignDraw").click()
+        design_tool = self.canvas.mapTool()
+        self.assertIs(design_tool, dock._building._tool)
+        dock._building.cancel_drawing()
+        self.assertIsNot(self.canvas.mapTool(), area_tool)
+        self.assertEqual(self.canvas.mapTool(), start)
+
+        # Closing the dock ends a drawing in step 4.
+        self.child(dock, QPushButton, "PlotScoutDesignDraw").click()
+        dock.close()
+        self.assertIsNot(self.canvas.mapTool(), dock._building._tool)
+
+    def test_a_typed_ground_floor_level_starts_at_the_terrain(self):
+        dock = self.open_dock()
+        self.load_data(buildings=False)
+        dock._building.set_footprint(rectangle(X + 40, Y, 12, 8))
+        automatic = self.child(dock, QCheckBox, "PlotScoutDesignAutoLevel")
+        level = self.child(dock, QDoubleSpinBox, "PlotScoutDesignLevel")
+        level.setValue(1234)
+        automatic.setChecked(False)
+        terrain = dock._building._terrain()
+        expected = mean_terrain(dock._building.design, terrain.heights, terrain.transform)
+        self.assertAlmostEqual(level.value(), expected, delta=0.05)
+        self.assertAlmostEqual(dock._building.design.ground_level_m, expected, delta=0.05)
+
+    def test_canceling_a_calculation_is_acknowledged(self):
+        dock = self.open_dock()
+        calculations = dock._building._context.calculations
+        messages = []
+
+        def slow(canceled, progress):
+            while not canceled():
+                time.sleep(0.01)
+
+        self.assertTrue(calculations.run(slow, None, lambda result, text: messages.append(text)))
+        cancel = self.child(dock, QPushButton, "PlotScoutCalcCancel")
+        cancel.click()
+        self.assertFalse(cancel.isEnabled())
+        self.assertIn("Canceling", self.child(dock, QLabel, "PlotScoutCalcStatus").text())
+        self.wait(dock)
+        self.assertEqual(messages, ["Calculation canceled."])
+
     def test_sun_data_is_one_choice_that_loads_three_datasets(self):
         dock = self.open_dock()
         controls = dock._dataset_controls
         controls.set_study_area(
             StudyArea(b"synthetic", "EPSG:31254", (X, Y, X + 100, Y + 100), 10_000)
         )
+        resolution = self.child(dock, QComboBox, "PlotScoutSunResolution")
+        self.child(dock, QCheckBox, "PlotScoutSunDataset").setChecked(False)
+        self.assertTrue(resolution.isHidden())
         self.child(dock, QCheckBox, "PlotScoutSunDataset").setChecked(True)
+        self.assertFalse(resolution.isHidden())
         from qgis.gui import QgsFileWidget
 
         self.child(dock, QgsFileWidget, "PlotScoutOutputDirectory").setFilePath(str(self.root))

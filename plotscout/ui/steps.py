@@ -177,7 +177,7 @@ class Calculations(QFrame):
         for widget in (self._status, self._progress, self._cancel):
             layout.addWidget(widget)
         self.hide()
-        self._cancel.clicked.connect(job.cancel)
+        self._cancel.clicked.connect(self._request_cancel)
         job.progress.connect(self._progress.setValue)
         job.finished.connect(self._finished)
 
@@ -193,11 +193,17 @@ class Calculations(QFrame):
         if not self.job.start(function, publish):
             return False
         self._report = report
+        self._status.setText(self._label("Calculating…", "Berechnung läuft …"))
         self._progress.setValue(0)
         self._cancel.setEnabled(True)
         self.show()
         self.busy_changed.emit(True)
         return True
+
+    def _request_cancel(self) -> None:
+        self._cancel.setEnabled(False)
+        self._status.setText(self._label("Canceling…", "Abbruch läuft …"))
+        self.job.cancel()
 
     def _finished(self, result: object, error: RunErrorCode | None) -> None:
         self.hide()

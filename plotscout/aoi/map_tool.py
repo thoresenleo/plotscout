@@ -47,7 +47,11 @@ class StudyAreaMapTool(QgsMapTool):
         """Start a capture. A size is width, height and rotation of a placed rectangle."""
         self.cancel()
         canvas = self.canvas()
-        self._previous = canvas.mapTool()
+        previous = canvas.mapTool()
+        # Never return to another capture that this one interrupts.
+        if isinstance(previous, StudyAreaMapTool):
+            previous = previous._previous
+        self._previous = previous
         self._radius = radius_m
         self._rectangle = rectangle
         self._size = size

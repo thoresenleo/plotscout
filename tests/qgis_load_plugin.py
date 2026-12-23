@@ -346,6 +346,9 @@ def verify_study_area(dock: QDockWidget) -> None:
     button = dock.findChild(QPushButton, "PlotScoutApplySelection")
     status = dock.findChild(QLabel, "PlotScoutStudyAreaStatus")
     assert picker is not None and button is not None and status is not None
+    method = dock.findChild(QComboBox, "PlotScoutAreaMethod")
+    assert method.currentData() == "rectangle", "Drawing is the start choice"
+    method.setCurrentIndex(method.findData("layer"))
     assert not button.isEnabled(), "Apply should require one selected polygon"
 
     project.addMapLayer(layer)

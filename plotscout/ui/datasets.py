@@ -186,6 +186,18 @@ class DatasetControls(QObject):
             "Sun data also loads the surroundings and the mountains.",
             "Sonnendaten laden auch die Umgebung und die Berge mit.",
         ), muted=True))
+        self._sun_resolution = QComboBox()
+        self._sun_resolution.setObjectName("PlotScoutSunResolution")
+        for resolution in SUN_RESOLUTIONS_M:
+            text = f"{resolution:g} m"
+            self._sun_resolution.addItem(label(text, text.replace(".", ",")), resolution)
+        self._sun_resolution.setCurrentIndex(SUN_RESOLUTIONS_M.index(1.0))
+        self._sun_label = QLabel(label("Sun data resolution", "Auflösung der Sonnendaten"))
+        self._sun_label.setBuddy(self._sun_resolution)
+        data_layout.addWidget(self._sun_label)
+        data_layout.addWidget(self._sun_resolution)
+        self._show_sun_settings(False)
+        self._sun.toggled.connect(self._show_sun_settings)
         self._hazard_note = QLabel(label(
             "River floods only. Torrent and avalanche zones are missing. "
             "An empty layer does not mean the site is safe.",
@@ -323,16 +335,6 @@ class DatasetControls(QObject):
             ))
             self._meshes[name] = option
             output_layout.addWidget(option)
-        self._sun_resolution = QComboBox()
-        self._sun_resolution.setObjectName("PlotScoutSunResolution")
-        for resolution in SUN_RESOLUTIONS_M:
-            text = f"{resolution:g} m"
-            self._sun_resolution.addItem(label(text, text.replace(".", ",")), resolution)
-        self._sun_resolution.setCurrentIndex(SUN_RESOLUTIONS_M.index(1.0))
-        sun_label = QLabel(label("Sun data resolution", "Auflösung der Sonnendaten"))
-        sun_label.setBuddy(self._sun_resolution)
-        output_layout.addWidget(sun_label)
-        output_layout.addWidget(self._sun_resolution)
 
         terms = label("Terms of use", "Nutzungsbedingungen")
         credit = QLabel(
@@ -420,6 +422,10 @@ class DatasetControls(QObject):
     def _show_photo_settings(self, enabled: bool) -> None:
         self._photo_label.setVisible(enabled)
         self._photo_resolution.setVisible(enabled)
+
+    def _show_sun_settings(self, enabled: bool) -> None:
+        self._sun_label.setVisible(enabled)
+        self._sun_resolution.setVisible(enabled)
 
     def _suggest_folder(self) -> None:
         filename = QgsProject.instance().fileName()
@@ -531,7 +537,7 @@ class DatasetControls(QObject):
         elif not self._sun.isChecked() and not any(
             option.isChecked() for option in self._datasets.values()
         ):
-            hint = label("Select at least one dataset.", "Wählen Sie mindestens einen Datensatz aus.")
+            hint = label("Choose your data in step 2.", "Wählen Sie in Schritt 2 Ihre Daten.")
         elif (
             any(option.isChecked() for option in self._choices.values())
             and not self._datasets[TERRAIN.dataset_id].isChecked()
@@ -636,6 +642,8 @@ class DatasetControls(QObject):
             )
         if status.output is not None:
             message += "\n" + str(Path(status.output.parent.name) / status.output.name)
+        if status.stage in (RunStage.COMPLETE, RunStage.PARTIAL) and self._sun.isChecked():
+            message += "\n" + label("Next: step 3, Sun.", "Weiter mit Schritt 3, Sonne.")
         self._status.setText(message)
 
     def _dataset_message(self, identifier: str | None, message: str) -> str:

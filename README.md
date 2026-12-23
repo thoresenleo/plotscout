@@ -49,8 +49,8 @@ The dock has five steps. A tick marks a step that already has something in it. *
 
 To find your site in an empty project, pick a **Base map** (street map, aerial image or terrain relief), press **Show base map** and zoom in. Then choose an area method:
 
+- **Rectangle** (preselected): press **Draw on map**, then drag across the map or click two opposite corners.
 - **Selected polygon** takes one existing feature with **Apply selection**.
-- **Rectangle**: drag across the map or click two opposite corners.
 - **Rectangle with size**: type width, height and rotation (counterclockwise), then click the center. Changing a value updates the rectangle.
 - **Draw polygon**: left-click the vertices and finish with right-click or Enter.
 - **Point and radius**: enter metres and click the center.
@@ -64,7 +64,7 @@ Tick what you need, choose an output folder and press **Load data**. PlotScout r
 - **Sun data** for sun, shadows and design (steps 3 to 5),
 - **Buildings** to count neighbouring buildings and to export them.
 
-**Sun data** loads the terrain and surface model with 200 m of surroundings (1 m by default, under **Output formats**) and the mountains up to 10 km at 20 m.
+**Sun data** loads the terrain and surface model with 200 m of surroundings (1 m by default, the resolution appears below the box) and the mountains up to 10 km at 20 m.
 
 **Terrain model** can be 0.5, 1, 2, 5 (default) or 10 m; **Orthophoto** 0.2, 0.5 (default), 1 or 2 m. **More data** holds roads and paths, parcels, the zoning plan and the river flood layers. Planning layers are information only, not a legal document. The hazard layers cover river floods; torrent and avalanche zones are **not** included, so an empty layer does not mean a site is safe. **Terrain analyses** holds contours, slope, aspect, figure-ground and building heights (needs **Buildings**, **Terrain model** and **Surface model** at 0.5 or 1 m). **Output formats** holds a site plan as `plan.pdf`, **DXF for CAD** and the terrain alone as OBJ or STL (up to one million cells).
 
