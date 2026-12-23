@@ -21,6 +21,11 @@ def smoke(
             report = workspace / f"{language}.txt"
             environment = os.environ.copy()
             environment.pop("QGIS_PLUGINPATH", None)
+            if os.name == "nt":
+                # Offscreen Qt finds no fonts by itself and then measures far too wide.
+                environment.setdefault(
+                    "QT_QPA_FONTDIR", os.path.join(os.environ["WINDIR"], "Fonts")
+                )
             environment.update(
                 QT_QPA_PLATFORM="offscreen",
                 PLOTSCOUT_TEST_ARCHIVE=str(archive),

@@ -8,10 +8,11 @@ import traceback
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from threading import Event, Thread
-from time import perf_counter
+from time import perf_counter, sleep
 
+import numpy as np
 import qgis.utils
-from osgeo import gdal
+from osgeo import gdal, osr
 from pyplugin_installer import instance
 from qgis.core import (
     Qgis,
@@ -23,6 +24,7 @@ from qgis.core import (
     QgsMapRendererCustomPainterJob,
     QgsMapSettings,
     QgsProject,
+    QgsRasterLayer,
     QgsRectangle,
     QgsVectorLayer,
 )
@@ -33,8 +35,8 @@ from qgis.PyQt.QtCore import (
 from qgis.PyQt.QtGui import QColor, QImage, QPainter
 from qgis.PyQt.QtTest import QTest
 from qgis.PyQt.QtWidgets import (
-    QAction, QCheckBox, QComboBox, QDockWidget, QDoubleSpinBox, QGroupBox, QLabel, QLineEdit,
-    QPushButton, QScrollArea, QSpinBox,
+    QAction, QCheckBox, QComboBox, QDockWidget, QDoubleSpinBox, QLabel, QLineEdit,
+    QPushButton, QScrollArea, QSpinBox, QToolButton, QWidget,
 )
 
 
@@ -52,7 +54,7 @@ class ControlledResponse(BaseHTTPRequestHandler):
 
 def verify_datasets(dock: QDockWidget, live: bool) -> str:
     from plotscout.contracts import RunErrorCode, RunStage
-    from plotscout.providers.tirol import DATASETS, TERRAIN
+    from plotscout.providers.tirol import DATASETS, SUN_DATASETS, TERRAIN
 
     german = os.environ["PLOTSCOUT_TEST_LANGUAGE"] == "de"
     credit = dock.findChild(QLabel, "PlotScoutDataCredit")
@@ -207,7 +209,8 @@ def verify_datasets(dock: QDockWidget, live: bool) -> str:
             for feature in buildings_layer.getFeatures()
         ), "No plausible building height"
         datasets = json.loads(path.with_name("source.json").read_text("utf-8"))["datasets"]
-        assert set(datasets) == set(DATASETS)
+        # The sun data is a separate choice and stays off in this run.
+        assert set(datasets) == set(DATASETS) - {spec.dataset_id for spec in SUN_DATASETS}
         for identifier, details in datasets.items():
             spec = DATASETS[identifier]
             assert details["attribution"] == spec.attribution
@@ -294,6 +297,14 @@ def verify_render(layer, background: QColor) -> None:
         assert QColor("black").rgba() in colors, layer.name()
 
 
+STEPS = ("site", "data", "sun", "building", "export")
+
+
+def open_step(dock: QDockWidget, key: str) -> None:
+    dock.findChild(QPushButton, f"PlotScoutStep_{key}").click()
+    QCoreApplication.processEvents()
+
+
 def verify_compact(dock: QDockWidget) -> None:
     dock.setFloating(True)
     try:
@@ -301,8 +312,16 @@ def verify_compact(dock: QDockWidget) -> None:
         QCoreApplication.processEvents()
         scroll = dock.findChild(QScrollArea)
         action = dock.findChild(QPushButton, "PlotScoutRunAction")
-        assert dock.width() <= 320, dock.width()
-        assert scroll.horizontalScrollBar().maximum() == 0
+        for key in STEPS:
+            open_step(dock, key)
+            for section in dock.findChildren(QToolButton):
+                if section.objectName().startswith("PlotScoutMore_"):
+                    section.setChecked(True)
+            QCoreApplication.processEvents()
+            assert dock.width() <= 320, (key, dock.width())
+            assert scroll.horizontalScrollBar().maximum() == 0, key
+            assert action.isVisible() == (key in ("site", "data")), key
+        open_step(dock, "site")
         assert action.isVisible() and not action.visibleRegion().isEmpty()
     finally:
         dock.setFloating(False)
@@ -439,14 +458,120 @@ def verify_map_modes(dock: QDockWidget, live: bool, *, workflow: bool) -> str:
     return verify_datasets(dock, live) if workflow else ""
 
 
+def write_sun_run(folder: Path) -> None:
+    """Flat ground at 600 m with one 20 m block west of the middle, 1 m cells."""
+    folder.mkdir(parents=True, exist_ok=True)
+    crs = osr.SpatialReference()
+    crs.ImportFromEPSG(31254)
+    ground = np.full((301, 301), 600.0)
+    surface = ground.copy()
+    surface[140:161, 100:121] += 20
+    for name, values, step in (
+        ("sun_terrain", ground, 1.0), ("sun_surface", surface, 1.0),
+        ("horizon", np.full((301, 301), 600.0), 20.0),
+    ):
+        half = 301 * step / 2
+        with gdal.GetDriverByName("GTiff").Create(
+            str(folder / f"{name}.tif"), 301, 301, 1, gdal.GDT_Float32
+        ) as raster:
+            raster.SetGeoTransform((80400 - half, step, 0, 236600 + half, 0, -step))
+            raster.SetSpatialRef(crs)
+            raster.GetRasterBand(1).SetNoDataValue(-9999)
+            raster.GetRasterBand(1).WriteArray(values)
+
+
+def wait_for_calculation(dock: QDockWidget) -> None:
+    deadline = perf_counter() + 30
+    while dock._job.busy:
+        assert perf_counter() < deadline, "Calculation did not finish"
+        QCoreApplication.processEvents()
+        sleep(0.01)
+    QCoreApplication.processEvents()
+
+
+def verify_design(dock: QDockWidget) -> str:
+    """Steps 3 to 5 in the installed plugin, with a design drawn on the map."""
+    project = QgsProject.instance()
+    project.clear()
+    canvas = qgis.utils.iface.mapCanvas()
+    crs = QgsCoordinateReferenceSystem("EPSG:31254")
+    project.setCrs(crs)
+    canvas.setDestinationCrs(crs)
+    canvas.setExtent(QgsRectangle(80300, 236500, 80500, 236700))
+    reports = Path(os.environ["PLOTSCOUT_TEST_REPORT"]).parent
+    run = reports / f"design-{os.environ['PLOTSCOUT_TEST_LANGUAGE']}" / "plotscout-20260101-000000-aaaaaa"
+    write_sun_run(run)
+    layer = QgsRasterLayer(str(run / "sun_surface.tif"), "surface", "gdal")
+    layer.setCustomProperty("plotscout/role", "sun_surface")
+    layer.setCustomProperty("plotscout/run", str(run))
+    project.addMapLayer(layer)
+    QCoreApplication.processEvents()
+
+    def click(x, y, button=Qt.MouseButton.LeftButton):
+        screen = canvas.getCoordinateTransform().transform(x, y)
+        QTest.mouseClick(
+            canvas.viewport(), button, pos=QPoint(round(screen.x()), round(screen.y()))
+        )
+
+    def button(name):
+        widget = dock.findChild(QPushButton, name)
+        assert widget is not None and widget.isEnabled(), name
+        return widget
+
+    assert dock.styleSheet() and (Path(sys.modules["plotscout"].__file__).parent
+                                  / "ui" / "icons" / "check.svg").is_file()
+    open_step(dock, "sun")
+    button("PlotScoutSunShadow").click()
+    wait_for_calculation(dock)
+    assert "%" in dock.findChild(QLabel, "PlotScoutSunResult").text()
+
+    open_step(dock, "building")
+    button("PlotScoutDesignDraw").click()
+    for x, y in ((80420, 236590), (80440, 236590), (80440, 236610), (80420, 236610)):
+        click(x, y)
+    QTest.keyClick(canvas, Qt.Key.Key_Return)
+    figures = dock.findChild(QLabel, "PlotScoutDesignFigures").text()
+    assert dock._building.design is not None, figures
+    assert abs(dock._building.design.footprint[0][0] - 80420) < 2, dock._building.design
+    button("PlotScoutDesignImpact").click()
+    wait_for_calculation(dock)
+    assert "m²" in dock.findChild(QLabel, "PlotScoutDesignResult").text()
+
+    open_step(dock, "export")
+    button("PlotScoutSceneExport").click()
+    wait_for_calculation(dock)
+    scenes = list(run.parent.glob("plotscout-scene-*/plotscout_scene.obj"))
+    assert len(scenes) == 1 and scenes[0].stat().st_size > 10_000, (
+        dock.findChild(QLabel, "PlotScoutSceneResult").text()
+    )
+    group = project.layerTreeRoot().findGroup("PlotScout")
+    assert group is not None and len(group.findLayers()) == 3
+
+    # A sized outline replaces the drawn one.
+    open_step(dock, "building")
+    shape = dock.findChild(QComboBox, "PlotScoutDesignShape")
+    shape.setCurrentIndex(shape.findData("sized"))
+    button("PlotScoutDesignDraw").click()
+    click(80400, 236550)
+    dock.findChild(QDoubleSpinBox, "PlotScoutDesignWidth").setValue(10)
+    assert abs(dock._building.design.footprint[1][0]
+               - dock._building.design.footprint[0][0] - 10) < 0.01, dock._building.design
+
+    # The plugin is unloaded right after this: leave a calculation running.
+    open_step(dock, "sun")
+    button("PlotScoutSunHours").click()
+    assert dock._job.busy
+    return "design, shadow and 3D export"
+
+
 def verify() -> str:
     window = qgis.utils.iface.mainWindow()
     # This offscreen test exercises the provider and layer lifecycle without a render job.
     qgis.utils.iface.mapCanvas().setRenderFlag(False)
-    expected_title, expected_region = (
-        ("Untersuchungsgebiet", "Tirol (Österreich)")
+    expected_steps, expected_region = (
+        (("Standort", "Daten", "Sonne", "Gebäude", "Export"), "Tirol (Österreich)")
         if os.environ["PLOTSCOUT_TEST_LANGUAGE"] == "de"
-        else ("Study area", "Tyrol (Austria)")
+        else (("Site", "Data", "Sun", "Building", "Export"), "Tyrol (Austria)")
     )
 
     def check_dock(live: bool = False, *, workflow: bool = False) -> str:
@@ -457,13 +582,16 @@ def verify() -> str:
         action.trigger()
         dock = window.findChild(QDockWidget, "PlotScoutDock")
         assert dock is not None and not dock.isHidden(), "Dock did not open"
-        study_area = dock.findChild(QGroupBox, "PlotScoutStudyArea")
-        assert study_area.title() == expected_title, study_area.title()
+        for key, title in zip(STEPS, expected_steps):
+            header = dock.findChild(QPushButton, f"PlotScoutStep_{key}")
+            assert header is not None and title in header.text(), (key, header)
+        study_area = dock.findChild(QWidget, "PlotScoutStudyArea")
         region = study_area.findChild(QLabel, "PlotScoutRegion")
         assert region is not None and region.text() == expected_region
         verify_compact(dock)
         verify_study_area(dock)
         result = verify_map_modes(dock, live, workflow=workflow)
+        open_step(dock, "site")
         dock.close()
         action.trigger()
         assert window.findChildren(QDockWidget, "PlotScoutDock") == [dock]
@@ -477,8 +605,10 @@ def verify() -> str:
     assert plugin_file.is_relative_to(profile / "python" / "plugins"), plugin_file
     result = check_dock(live=os.environ.get("PLOTSCOUT_TEST_LIVE_TERRAIN") == "1", workflow=True)
 
+    result += " | " + verify_design(window.findChild(QDockWidget, "PlotScoutDock"))
     assert qgis.utils.unloadPlugin("plotscout")
     QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
+    QgsProject.instance().clear()
     assert not window.findChildren(QAction, "PlotScoutAction")
     assert not window.findChildren(QDockWidget, "PlotScoutDock")
     assert qgis.utils.loadPlugin("plotscout")
