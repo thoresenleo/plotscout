@@ -20,7 +20,7 @@ The MVP includes buildings, roads and paths, an orthophoto, terrain, contours, s
 ## Work queue
 
 - **Completed** — M0–M5 (under the former name OpenSite), the rename to PlotScout, output credit fixes, public documentation the rectangle study area (`0.1.0-rc.4`), and the base map, selectable terrain resolution and terrain position fix (`0.1.0-rc.5`), the DXF export (`0.1.0-rc.6`), and typed rectangles, saved areas, OBJ/STL terrain, the surface model and building heights (`0.1.0-rc.7`), and parcels, zoning, river flood zones, the PDF site plan and the icon (`0.1.0`).
-- **Released** — `0.1.0`, experimental, at [github.com/thoresenleo/plotscout](https://github.com/thoresenleo/plotscout).
+- **Released** — `0.1.0` and `0.2.0` (sun, shadows, building sketch, 3D scene export), experimental, at [github.com/thoresenleo/plotscout](https://github.com/thoresenleo/plotscout).
 - **Open** — QGIS plugin catalog submission and the Land Tirol application notification.
 
 ## Known gaps (2026-12-22)

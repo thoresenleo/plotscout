@@ -2,8 +2,6 @@
 
 ## 0.2.0
 
-Not released yet.
-
 - The dock now has five steps: site, data, sun, building and export, in a light style that applies to the dock only. Rarely used options are folded away.
 - **Sun data**: terrain and surface model with 200 m of surroundings and the mountains up to 10 km.
 - Shadows at a date and time, and hours of direct sun per day as a raster.

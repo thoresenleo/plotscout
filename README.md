@@ -29,7 +29,7 @@ PlotScout is available as a GitHub release. It is not in the QGIS plugin catalog
 
 **From a GitHub release**
 
-The sun, shadow, building and 3D features are in version 0.2.0, which is not released yet; build it from source. For a released version, download the `plotscout-<version>.zip` attached to the release, then install it as a ZIP (below). GitHub's automatic **Source code** archives are not installable plugin packages.
+Download the `plotscout-<version>.zip` attached to the release, then install it as a ZIP (below). GitHub's automatic **Source code** archives are not installable plugin packages.
 
 **From a ZIP**
 

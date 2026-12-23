@@ -51,6 +51,10 @@ A read-only check of the QGIS 3.44 catalog found no exact PlotScout name or plug
 
 `0.1.0` adds parcels, the zoning plan, river flood zones, the PDF site plan and the icon. It keeps `experimental=True`. It is the first public release, as a GitHub pre-release.
 
+## 0.2.0
+
+`0.2.0` adds the five-step dock, sun and shadows, the building sketch and the 3D scene export. It keeps `experimental=True` and is published as a GitHub pre-release.
+
 ## Publication readiness checklist
 
 - [x] **Scope and docs** — Document the tested local RC feature set, known limits and install steps. Keep the experimental flag while publication gates remain open. [Roadmap](../ROADMAP.md)
