@@ -95,7 +95,7 @@ The design is stored in the QGIS project; save the project to keep it.
 
 **Export 3D model** writes `plotscout_scene.obj` with a material file into a new run folder. It contains the terrain (with surroundings if sun data is loaded), existing buildings as flat-roofed volumes at their estimated height, and your design. Groups: `Gelaende`, `Bestand`, `Bestand_unter_Entwurf`, `Entwurf`, `Entwurf_Keller`. Units are metres with Z up. The model is moved near the origin; the offset is in the file header and in `scene.json`. Tick **Keep map coordinates** under **Advanced** to keep EPSG:31254 coordinates.
 
-In Rhino, use **Import**, switch off **Map OBJ Y to Rhino Z** and set the model units to metres. Import in Rhino has not been tested yet.
+In Rhino, use **Import**, set **Import OBJ groups as** to **Layers**, switch off **Map OBJ Y to Rhino Z** and set the model units to metres. This gives one layer each for the terrain (`Gelaende`), the existing buildings (`Bestand`) and your design (`Entwurf`), with every building as a closed solid. Checked in Rhino 8.
 
 ### Limits
 

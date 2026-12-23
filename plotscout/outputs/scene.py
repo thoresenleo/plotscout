@@ -201,16 +201,31 @@ def _under_design(footprint: Footprint, outline: ogr.Geometry) -> bool:
         return False
 
 
+def _normal(points) -> tuple[float, float, float]:
+    """Unit normal of a planar face, by Newell's method."""
+    total = [0.0, 0.0, 0.0]
+    for a, b in zip(points, (*points[1:], points[0])):
+        for axis in range(3):
+            u, v = (axis + 1) % 3, (axis + 2) % 3
+            total[axis] += (a[u] - b[u]) * (a[v] + b[v])
+    length = sqrt(sum(part * part for part in total))
+    if not length:
+        return 0.0, 0.0, 1.0
+    return tuple(part / length for part in total)
+
+
 class _Obj:
-    """Append objects to an OBJ file. Vertex numbers run through the whole file."""
+    """Append objects to an OBJ file. Vertex and normal numbers run through the whole file."""
 
     def __init__(self, target, origin, canceled) -> None:
         self.target = target
         self.origin = origin
         self.canceled = canceled
         self.written = 0
+        self.normals = 0
 
-    def add(self, group: str, name: str, vertices, faces) -> None:
+    def add(self, group: str, name: str, vertices, faces, *, flat: bool = True) -> None:
+        """Write one object. Flat faces get a normal each, so that edges stay crisp."""
         self.target.write(f"o {name}\ng {group}\nusemtl {group}\n")
         ox, oy = self.origin
         for start in range(0, len(vertices), CHUNK):
@@ -224,10 +239,17 @@ class _Obj:
         for start in range(0, len(faces), CHUNK):
             if self.canceled():
                 return
-            self.target.write("".join(
-                "f " + " ".join(str(first + int(corner)) for corner in face) + "\n"
-                for face in faces[start:start + CHUNK]
-            ))
+            lines = []
+            for face in faces[start:start + CHUNK]:
+                suffix = ""
+                if flat:
+                    normal = _normal([vertices[int(corner)] for corner in face])
+                    lines.append("vn {:.4f} {:.4f} {:.4f}\n".format(*normal))
+                    self.normals += 1
+                    suffix = f"//{self.normals}"
+                corners = " ".join(f"{first + int(corner)}{suffix}" for corner in face)
+                lines.append(f"f {corners}\n")
+            self.target.write("".join(lines))
         self.written += len(vertices)
 
 
@@ -285,7 +307,7 @@ def write_scene(
             target.write("".join(f"# {line}\n" for line in header))
             target.write(f"mtllib {MATERIAL_FILENAME}\n")
             obj = _Obj(target, origin, canceled)
-            obj.add(TERRAIN_GROUP, TERRAIN_GROUP, vertices, faces)
+            obj.add(TERRAIN_GROUP, TERRAIN_GROUP, vertices, faces, flat=False)
             progress(60)
             for footprint in footprints or ():
                 if canceled():

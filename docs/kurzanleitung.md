@@ -45,7 +45,7 @@ Der Entwurf wird im QGIS-Projekt gespeichert: Projekt speichern, sonst ist er we
 
 **3D-Modell exportieren** schreibt `plotscout_scene.obj` mit Gelände, Bestand und Entwurf, getrennt nach Gruppen. Einheit Meter, Z nach oben.
 
-In Rhino: **Importieren**, **„OBJ Y an Rhino Z mappen“ ausschalten**, Modelleinheit Meter. Der Import in Rhino wurde noch nicht getestet.
+In Rhino: **Import**, **„Import OBJ groups as“ auf „Layers“** stellen, **„Map OBJ Y to Rhino Z“ ausschalten**, Modelleinheit Meter. Dann liegen Gelände, Bestand und Entwurf auf eigenen Ebenen und jedes Gebäude ist ein geschlossener Körper (in Rhino 8 geprüft).
 
 Das Modell ist nahe an den Nullpunkt verschoben. Die Verschiebung steht im Kopf der Datei und in `scene.json`.
 

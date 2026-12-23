@@ -7,7 +7,7 @@ from pathlib import Path
 
 from qgis.core import QgsProject, QgsSettings
 from qgis.gui import QgsFileWidget
-from qgis.PyQt.QtCore import QObject, Qt, pyqtSignal
+from qgis.PyQt.QtCore import QLocale, QObject, Qt, pyqtSignal
 from qgis.PyQt.QtWidgets import (
     QCheckBox,
     QComboBox,
@@ -482,7 +482,8 @@ class DatasetControls(QObject):
             return (ceil((xmax - xmin) / step) + margin) * (ceil((ymax - ymin) / step) + margin)
 
         def millions(count: int) -> str:
-            return self._folder.locale().toString(count / 1_000_000, "f", 2)
+            # The plugin language decides the decimal mark, as everywhere in the dock.
+            return QLocale(label("en", "de")).toString(count / 1_000_000, "f", 2)
 
         parts, problem, megabytes = [], "", 0.0
         models = sum(

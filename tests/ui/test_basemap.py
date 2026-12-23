@@ -52,6 +52,11 @@ class BaseMapTest(unittest.TestCase):
         credit = self.controls.findChild(QLabel, "PlotScoutBaseMapCredit")
         self.assertIn("Data source: basemap.at", credit.text())
 
+    def test_the_visible_credit_follows_the_language(self):
+        controls = BaseMapControls(self.parent, self.canvas, lambda _english, german: german)
+        credit = controls.findChild(QLabel, "PlotScoutBaseMapCredit")
+        self.assertIn("Datenquelle: basemap.at", credit.text())
+
     def test_empty_project_gets_the_data_crs_and_a_tyrol_view(self):
         self.button.click()
         layer, = self.project.mapLayers().values()

@@ -51,7 +51,8 @@ class BaseMapControls(QWidget):
         button.setObjectName("PlotScoutShowBaseMap")
         button.clicked.connect(self._show)
         credit = QLabel(
-            f'<a href="{HOME_URL}">{ATTRIBUTION}</a> · <a href="{LICENSE_URL}">CC BY 4.0</a>'
+            f'<a href="{HOME_URL}">{label(ATTRIBUTION, "Datenquelle: basemap.at")}</a> · '
+            f'<a href="{LICENSE_URL}">CC BY 4.0</a>'
         )
         credit.setObjectName("PlotScoutBaseMapCredit")
         credit.setTextFormat(Qt.TextFormat.RichText)

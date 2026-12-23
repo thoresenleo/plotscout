@@ -51,7 +51,8 @@ def read_obj(path: Path):
         elif kind == "v":
             vertices.append(tuple(map(float, rest.split())))
         elif kind == "f":
-            objects[name]["faces"].append(tuple(int(part) - 1 for part in rest.split()))
+            objects[name]["faces"].append(
+                tuple(int(part.split("/")[0]) - 1 for part in rest.split()))
     return vertices, objects
 
 
@@ -152,6 +153,27 @@ class SceneTest(unittest.TestCase):
         described = json.loads((summary.path.parent / "scene.json").read_text(encoding="utf-8"))
         self.assertEqual(described["local_origin"], {"x": 80_400.0, "y": 236_600.0})
         self.assertEqual(described["design"]["ground_level_m"], 600.0)
+
+    def test_building_faces_have_flat_normals_and_the_terrain_none(self):
+        summary = self.export(Design(rectangle(X + 40, Y, 12, 8, 30), floors=2))
+        normals, faces, group = [], {}, None
+        for line in summary.path.read_text(encoding="utf-8").splitlines():
+            kind, _, rest = line.partition(" ")
+            if kind == "g":
+                group = rest
+            elif kind == "vn":
+                normals.append(tuple(map(float, rest.split())))
+            elif kind == "f":
+                faces.setdefault(group, []).append(
+                    [part.split("/")[2:] for part in rest.split()])
+        self.assertFalse(any(corner for face in faces.pop("Gelaende") for corner in face))
+        used = [{int(corner[0]) for corner in face} for group in faces.values() for face in group]
+        self.assertTrue(all(len(numbers) == 1 for numbers in used))
+        self.assertEqual(sorted(numbers.pop() for numbers in used), list(range(1, len(normals) + 1)))
+        # A flat roof building has walls, one level down and level up.
+        self.assertEqual({round(normal[2], 3) for normal in normals}, {-1.0, 0.0, 1.0})
+        for normal in normals:
+            self.assertAlmostEqual(float(np.linalg.norm(normal)), 1.0, places=3)
 
     def test_building_under_the_design_is_kept_apart(self):
         summary = self.export(Design(rectangle(X, Y, 30, 30)))

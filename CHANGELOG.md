@@ -8,7 +8,7 @@ Not released yet.
 - **Sun data**: terrain and surface model with 200 m of surroundings and the mountains up to 10 km.
 - Shadows at a date and time, and hours of direct sun per day as a raster.
 - Sketch a building with a flat or gable roof and basement: areas, volumes, excavation and fill, and the shadow and lost sun hours on the neighbours. The design is stored in the project.
-- Export terrain, existing buildings and the design as an OBJ scene for Rhino and other CAD programs.
+- Export terrain, existing buildings and the design as an OBJ scene for Rhino and other CAD programs, with crisp edges and every building as a closed solid.
 - **Start** is now called **Load data**.
 - Fixed: a run with several datasets could stay at the cache check forever.
 - Contour interval now starts at 1 m (before: 10 m) and can be set down to 0.5 m.

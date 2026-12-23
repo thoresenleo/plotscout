@@ -118,8 +118,10 @@ class ExportStep(QWidget):
                 lines.append(label("Outlines without a height, left out: {n}",
                                    "Umrisse ohne Höhe, weggelassen: {n}").format(n=result.skipped))
             lines.append(label(
-                "Rhino: open with Import and switch off “Map OBJ Y to Rhino Z”.",
-                "Rhino: mit Importieren öffnen und „OBJ Y an Rhino Z mappen“ ausschalten.",
+                "Rhino: open with Import, set “Import OBJ groups as” to “Layers” and "
+                "switch off “Map OBJ Y to Rhino Z”.",
+                "Rhino: mit Import öffnen, „Import OBJ groups as“ auf „Layers“ stellen und "
+                "„Map OBJ Y to Rhino Z“ ausschalten.",
             ))
             self._result.setText("\n".join(lines))
             self._result.show()
