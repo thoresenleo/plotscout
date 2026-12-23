@@ -11,9 +11,11 @@ from qgis.PyQt.QtWidgets import (
 )
 
 from ..analysis.sun import daylight, from_local, sun_position, to_local
-from ..contracts import StudyArea
+from ..contracts import RunError, StudyArea
 from ..outputs.site_layers import add_hours_layer, add_shadow_layer, find_sun_data
-from ..workflow.site import compute_shadow, compute_sun_hours, locate
+from ..workflow.site import (
+    compute_shadow, compute_sun_hours, direct_sun, load_skyline, locate,
+)
 from .steps import Section, StepContext, note, primary
 
 DEFAULT_STEP_MINUTES = 10
@@ -30,6 +32,8 @@ class SunStep(QWidget):
         label = self._label = context.label
         self._study_area: StudyArea | None = None
         self._centre: tuple[float, float] | None = None
+        self._skyline_key: str | None = None
+        self._skyline = None
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
 
@@ -154,6 +158,7 @@ class SunStep(QWidget):
                     "Die Bergdaten fehlen: Schatten ferner Berge werden nicht berücksichtigt.",
                 )
             self._data_note.setText(text)
+        self._load_skyline(data)
         self._centre = None
         if data is not None:
             raster = gdal.Open(str(data.surface))
@@ -178,6 +183,18 @@ class SunStep(QWidget):
         self._shadow.setEnabled(ready)
         self._hours.setEnabled(ready)
 
+    def _load_skyline(self, data) -> None:
+        """Read the mountains once per data set; layers come and go far more often."""
+        key = None if data is None or data.horizon is None else str(data.horizon)
+        if key == self._skyline_key:
+            return
+        self._skyline_key, self._skyline = key, None
+        if key is not None:
+            try:
+                self._skyline = load_skyline(data)
+            except RunError:
+                pass
+
     def _update_sky(self) -> None:
         if self._centre is None:
             self._sky.hide()
@@ -201,6 +218,18 @@ class SunStep(QWidget):
                 "Rises {r}, sets {s} on a flat horizon",
                 "Aufgang {r}, Untergang {s} ohne Berge",
             ).format(r=clock(light[0]), s=clock(light[1])))
+        if light is not None and self._skyline is not None:
+            seen = direct_sun(*self._skyline, self.day())
+            if seen is None:
+                lines.append(label("With mountains: no direct sun all day",
+                                   "Mit Bergen: den ganzen Tag keine direkte Sonne"))
+            else:
+                text = label("With mountains: sun from {a} to {b}",
+                             "Mit Bergen: Sonne von {a} bis {b}").format(
+                    a=clock(seen[0]), b=clock(seen[1]))
+                if seen[2]:
+                    text += label(", hidden at times", ", zeitweise verdeckt")
+                lines.append(text)
         self._sky.setText("\n".join(lines))
         self._sky.show()
 

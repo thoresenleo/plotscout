@@ -169,7 +169,9 @@ class StepsTest(unittest.TestCase):
         self.assertTrue(shadow.isEnabled())
         self.child(dock, QDateEdit, "PlotScoutSunDate").setDate(QDate(2026, 12, 21))
         self.child(dock, QTimeEdit, "PlotScoutSunTime").setTime(QTime(12, 0))
-        self.assertIn("azimuth", self.child(dock, QLabel, "PlotScoutSunPosition").text())
+        position = self.child(dock, QLabel, "PlotScoutSunPosition")
+        self.assertIn("azimuth", position.text())
+        self.assertIn("With mountains: sun from", position.text())
 
         shadow.click()
         self.wait(dock)
@@ -182,6 +184,9 @@ class StepsTest(unittest.TestCase):
         names = [layer.name() for layer in self.group_layers()]
         self.assertIn("Shadow 2026-12-21 12:00", names)
         self.assertIn("Sun hours 2026-12-21", names)
+        hours = next(layer for layer in self.group_layers() if layer.name().startswith("Sun hours"))
+        legend = hours.renderer().shader().rasterShaderFunction().legendSettings()
+        self.assertEqual(legend.suffix(), " h")
 
     def test_design_figures_neighbour_shadow_export_and_reload(self):
         dock = self.open_dock("de")
@@ -194,6 +199,12 @@ class StepsTest(unittest.TestCase):
         self.child(dock, QSpinBox, "PlotScoutDesignFloors").setValue(4)
         self.child(dock, QDoubleSpinBox, "PlotScoutDesignFloorHeight").setValue(3.5)
         self.assertEqual(dock._building.design.floors, 4)
+        figures = self.child(dock, QLabel, "PlotScoutDesignFigures")
+        self.assertNotIn("Bestandsgebäude", figures.text())
+        # On top of the first building of the test data.
+        dock._building.set_footprint(rectangle(X, Y, 12, 8))
+        self.assertIn("Überschneidet Bestandsgebäude: 1.", figures.text())
+        dock._building.set_footprint(rectangle(X, Y + 25, 12, 8))
         self.child(dock, QDateEdit, "PlotScoutSunDate").setDate(QDate(2026, 12, 21))
         self.child(dock, QSpinBox, "PlotScoutSunStep").setValue(60)
 

@@ -3,7 +3,7 @@
 
 import json
 import unittest
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
@@ -16,11 +16,13 @@ except ModuleNotFoundError as error:
 
 import numpy as np
 
+from plotscout.analysis.shadow import Horizon
+from plotscout.analysis.sun import daylight
 from plotscout.contracts import RunError, RunErrorCode
 from plotscout.design.building import Design, rectangle
 from plotscout.workflow.site import (
     HOURS_NODATA, SHADOW_NODATA, SunData, compute_impact, compute_shadow, compute_sun_hours,
-    load_grid, load_site, locate, shadow_at, sun_steps,
+    direct_sun, load_grid, load_site, load_skyline, locate, shadow_at, sun_steps,
 )
 
 # A point in central Innsbruck on the EPSG:31254 grid.
@@ -64,6 +66,31 @@ class SiteTest(unittest.TestCase):
         self.root = Path(directory.name)
         self.data = sun_run(self.root)
         self.noon = datetime(2026, 12, 21, 11, 0, tzinfo=timezone.utc)
+
+    def test_mountains_shorten_the_day_of_direct_sun(self):
+        day = date(2026, 12, 21)
+        location = locate(X, Y)
+        sunrise, sunset = daylight(day, location.latitude, location.longitude)
+        flat = Horizon(np.zeros(360))
+        first, last, interrupted = direct_sun(flat, location, day)
+        self.assertFalse(interrupted)
+        self.assertLess(first - sunrise, timedelta(minutes=10))
+        self.assertLess(sunset - last, timedelta(minutes=10))
+        later, earlier, _ = direct_sun(Horizon(np.full(360, 10.0)), location, day)
+        self.assertGreater(later, first + timedelta(minutes=60))
+        self.assertLess(earlier, last - timedelta(minutes=60))
+        # The winter sun stays below 20 degrees here.
+        self.assertIsNone(direct_sun(Horizon(np.full(360, 30.0)), location, day))
+        # A single peak due south hides the sun around noon only.
+        angles = np.zeros(360)
+        angles[170:191] = 40.0
+        self.assertTrue(direct_sun(Horizon(angles), location, day)[2])
+
+    def test_skyline_is_read_from_the_far_terrain(self):
+        horizon, location = load_skyline(sun_run(self.root, mountain=1000.0))
+        self.assertGreater(horizon.angle(180), 15)
+        self.assertLess(horizon.angle(0), 1)
+        self.assertAlmostEqual(location.latitude, 47.26, delta=0.03)
 
     def test_location_includes_the_meridian_convergence(self):
         location = locate(X, Y)

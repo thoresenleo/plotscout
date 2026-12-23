@@ -5,6 +5,7 @@
 - The dock now has five steps: site, data, sun, building and export, in a light style that applies to the dock only. Rarely used options are folded away.
 - **Sun data**: terrain and surface model with 200 m of surroundings and the mountains up to 10 km.
 - Shadows at a date and time, and hours of direct sun per day as a raster.
+- The sun step shows when the sun is above the mountains, and the building step says how many existing buildings the design overlaps.
 - Sketch a building with a flat or gable roof and basement: areas, volumes, excavation and fill, and the shadow and lost sun hours on the neighbours. The design is stored in the project.
 - Export terrain, existing buildings and the design as an OBJ scene for Rhino and other CAD programs, with crisp edges and every building as a closed solid.
 - **Start** is now called **Load data**.

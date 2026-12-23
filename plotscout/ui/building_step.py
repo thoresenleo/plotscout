@@ -6,7 +6,9 @@ The design is stored in the QGIS project and drawn on the map.
 
 import json
 
-from qgis.core import Qgis, QgsCoordinateReferenceSystem, QgsGeometry, QgsProject
+from qgis.core import (
+    Qgis, QgsCoordinateReferenceSystem, QgsGeometry, QgsPointXY, QgsProject,
+)
 from qgis.gui import QgsMapCanvas, QgsRubberBand
 from qgis.PyQt import sip
 from qgis.PyQt.QtCore import pyqtSignal
@@ -68,6 +70,8 @@ class BuildingStep(QWidget):
         # Project entries of the last deleted design.
         self._deleted: tuple | None = None
         self._design: Design | None = None
+        self._outlines_key = None
+        self._outlines: list[QgsGeometry] = []
         self._loading = False
         self._grid = None
         self._grid_key = None
@@ -441,8 +445,41 @@ class BuildingStep(QWidget):
                 "Excavation: needs terrain data for this place (step 2).",
                 "Aushub: braucht Geländedaten an dieser Stelle (Schritt 2).",
             ))
+        replaced = self._buildings_under_design()
+        if replaced:
+            rows.append(label(
+                "Overlaps existing buildings: {n}. The shadow study treats what is inside "
+                "your outline as demolished.",
+                "Überschneidet Bestandsgebäude: {n}. Beim Schatten gilt alles innerhalb "
+                "Ihres Grundrisses als abgerissen.",
+            ).format(n=replaced))
         rows.append(label("Early design estimates.", "Schätzwerte für den Vorentwurf."))
         self._figures.setText("\n".join(rows))
+
+    def _buildings_under_design(self) -> int:
+        """How many loaded roof outlines the design covers by more than a sliver."""
+        found = find_layer_file(QgsProject.instance(), "buildings")
+        if found is None or self._design is None:
+            return 0
+        if found != self._outlines_key:
+            try:
+                footprints = read_footprints(*found)
+            except RunError:
+                footprints = []
+            self._outlines_key, self._outlines = found, [
+                QgsGeometry.fromPolygonXY([
+                    [QgsPointXY(*point) for point in ring] for ring in footprint.rings
+                ])
+                for footprint in footprints
+            ]
+        design = QgsGeometry.fromPolygonXY(
+            [[QgsPointXY(*point) for point in self._design.footprint]]
+        )
+        return sum(
+            1 for outline in self._outlines
+            if outline.boundingBox().intersects(design.boundingBox())
+            and outline.intersection(design).area() > 1.0
+        )
 
     def _update_buttons(self) -> None:
         busy = self._context.calculations.busy

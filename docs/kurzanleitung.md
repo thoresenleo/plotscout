@@ -26,7 +26,7 @@ Unter **Weitere Daten**, **Auswertungen** und **Ausgabeformate** liegen Straßen
 
 ### 3. Sonne
 
-Datum und Uhrzeit (österreichische Zeit) wählen.
+Datum und Uhrzeit (österreichische Zeit) wählen. Unter **Mit Bergen** steht, von wann bis wann die Sonne an diesem Tag wirklich über den Bergen steht (für die Mitte Ihres Gebiets). In Tirol ist das im Winter oft Stunden kürzer als Aufgang bis Untergang.
 
 Fehlen die Sonnendaten noch, hakt **Daten in Schritt 2 auswählen** das Nötige an. Geladen wird erst mit **Daten laden**.
 
@@ -39,7 +39,7 @@ Gelände, Gebäude und Bäume werfen Schatten, ferne Berge als ein Horizont für
 
 **Ecken zeichnen** (oder **Rechteck mit Maßen**) und den Grundriss in die Karte setzen. Geschosse, Geschosshöhe, Flach- oder Satteldach und Kellergeschosse einstellen. Darunter stehen Grundfläche, Brutto-Geschossfläche, Rauminhalt, Höhen, Aushub und Auffüllung. Der Aushub rechnet mit senkrechten Baugrubenwänden ohne Böschung.
 
-**Schatten auf Nachbarn** nimmt Datum und Uhrzeit aus Schritt 3 und zeigt, wo wie viel Sonne verloren geht. Ein Bestandsgebäude unter Ihrem Grundriss gilt dabei als abgebrochen. Das ist kein rechtliches Schattengutachten.
+**Schatten auf Nachbarn** nimmt Datum und Uhrzeit aus Schritt 3 und zeigt, wo wie viel Sonne verloren geht. Ein Bestandsgebäude unter Ihrem Grundriss gilt dabei als abgebrochen; PlotScout sagt bei den Kennzahlen, wie viele Gebäude Ihr Entwurf überschneidet. Das ist kein rechtliches Schattengutachten.
 
 **Entwurf löschen** lässt sich mit **Löschen rückgängig** zurücknehmen, solange kein neuer Grundriss gezeichnet und kein anderes Projekt geöffnet wurde.
 

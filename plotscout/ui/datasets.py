@@ -644,8 +644,8 @@ class DatasetControls(QObject):
             message = label("Layers added to the project.", "Layer zum Projekt hinzugefügt.")
         if status.coverage_unknown:
             message += "\n" + label(
-                "Completeness of the vector coverage is unknown.",
-                "Die Vollständigkeit der Vektorabdeckung ist unbekannt.",
+                "The service does not say whether the vector data is complete here.",
+                "Ob die Vektordaten hier vollständig sind, meldet der Dienst nicht.",
             )
         if status.output is not None:
             message += "\n" + str(Path(status.output.parent.name) / status.output.name)

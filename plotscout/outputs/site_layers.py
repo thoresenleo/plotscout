@@ -4,8 +4,9 @@
 from pathlib import Path
 
 from qgis.core import (
-    QgsColorRampShader, QgsMapLayer, QgsPalettedRasterRenderer, QgsProject, QgsProviderRegistry,
-    QgsRasterLayer, QgsRasterShader, QgsSingleBandPseudoColorRenderer,
+    QgsBasicNumericFormat, QgsColorRampLegendNodeSettings, QgsColorRampShader, QgsMapLayer,
+    QgsPalettedRasterRenderer, QgsProject, QgsProviderRegistry, QgsRasterLayer, QgsRasterShader,
+    QgsSingleBandPseudoColorRenderer,
 )
 from qgis.PyQt.QtGui import QColor
 
@@ -83,6 +84,14 @@ def _ramp(layer: QgsRasterLayer, stops: tuple, suffix: str, opacity: float) -> N
         QgsColorRampShader.ColorRampItem(value, QColor(*color), f"{value:g}{suffix}")
         for value, color in stops
     ])
+    # The legend shows the two ends of the ramp. Without this they are bare numbers.
+    number = QgsBasicNumericFormat()
+    number.setNumberDecimalPlaces(1)
+    number.setShowTrailingZeros(False)
+    legend = QgsColorRampLegendNodeSettings()
+    legend.setSuffix(suffix)
+    legend.setNumericFormat(number)
+    shader.setLegendSettings(legend)
     function = QgsRasterShader()
     function.setRasterShaderFunction(shader)
     renderer = QgsSingleBandPseudoColorRenderer(layer.dataProvider(), 1, function)

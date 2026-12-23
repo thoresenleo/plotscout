@@ -74,7 +74,7 @@ The DXF uses metres in EPSG:31254 with the layers `HOEHENLINIEN` (contours), `GE
 
 ### 3. Sun
 
-Choose a date (buttons for 21 December, March and June) and a time in Austrian clock time. The dock shows the sun's azimuth and elevation, sunrise and sunset.
+Choose a date (buttons for 21 December, March and June) and a time in Austrian clock time. The dock shows the sun's azimuth and elevation, sunrise and sunset on a flat horizon, and from when to when the sun actually reaches the middle of your area over the mountains.
 
 - **Calculate shadows** adds a layer with the shaded ground and roofs at that moment.
 - **Sun hours of the day** adds a raster with the hours of direct sun for every cell.

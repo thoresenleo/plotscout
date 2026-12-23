@@ -7,7 +7,7 @@ Everything here runs on plain files and arrays, so it can run in a task.
 import json
 from collections.abc import Callable
 from dataclasses import dataclass
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from math import atan2, degrees
 from pathlib import Path
 from uuid import uuid4
@@ -18,7 +18,7 @@ from osgeo import gdal, osr
 from ..analysis.shadow import (
     Horizon, SunStep, horizon_from_grid, shadow_mask, sun_hours,
 )
-from ..analysis.sun import SunPosition, day_samples, sun_position, to_local
+from ..analysis.sun import SunPosition, day_samples, daylight, sun_position, to_local
 from ..contracts import RunError, RunErrorCode
 from ..design.building import (
     Design, Figures, burn_in, cells_inside, clean_ring, figures, shape_of,
@@ -170,20 +170,54 @@ def load_site(data: SunData) -> Site:
         raise RunError(RunErrorCode.INVALID_RASTER)
     if not np.isfinite(surface.heights).any():
         raise RunError(RunErrorCode.NO_COVERAGE)
-    x, y = surface.centre
-    horizon = None
-    if data.horizon is not None:
-        far = load_grid(data.horizon)
-        ground = terrain.heights[terrain.window(KEEP_BUFFER_M)]
-        known = ground[np.isfinite(ground)]
-        if known.size:
-            xmin, ymin, xmax, ymax = surface.bounds
-            horizon = horizon_from_grid(
-                far.heights, far.transform, x, y,
-                float(np.median(known)) + OBSERVER_ABOVE_M,
-                max(min(xmax - xmin, ymax - ymin) / 2, far.cell),
-            )
-    return Site(terrain, surface, horizon, locate(x, y))
+    horizon = None if data.horizon is None else _mountains(terrain, data.horizon)
+    return Site(terrain, surface, horizon, locate(*surface.centre))
+
+
+def _mountains(terrain: Grid, path: Path) -> Horizon | None:
+    """The distant skyline seen from the middle of the loaded terrain."""
+    far = load_grid(path)
+    ground = terrain.heights[terrain.window(KEEP_BUFFER_M)]
+    known = ground[np.isfinite(ground)]
+    if not known.size:
+        return None
+    x, y = terrain.centre
+    xmin, ymin, xmax, ymax = terrain.bounds
+    return horizon_from_grid(
+        far.heights, far.transform, x, y,
+        float(np.median(known)) + OBSERVER_ABOVE_M,
+        max(min(xmax - xmin, ymax - ymin) / 2, far.cell),
+    )
+
+
+def load_skyline(data: SunData) -> tuple[Horizon, Location] | None:
+    """What is needed for the sun times over the mountains. None without their data."""
+    if data.horizon is None:
+        return None
+    terrain = load_grid(data.terrain)
+    horizon = _mountains(terrain, data.horizon)
+    return None if horizon is None else (horizon, locate(*terrain.centre))
+
+
+def direct_sun(
+    horizon: Horizon, location: Location, day: date,
+) -> tuple[datetime, datetime, bool] | None:
+    """First and last minute of sun above the mountains, and whether they interrupt it."""
+    light = daylight(day, location.latitude, location.longitude)
+    if light is None:
+        return None
+    sunrise, sunset = light
+    seen = []
+    for minute in range(int((sunset - sunrise).total_seconds() // 60) + 1):
+        position = location.position(sunrise + timedelta(minutes=minute))
+        if not horizon.hides(location.grid_azimuth(position.azimuth), position.apparent_elevation):
+            seen.append(minute)
+    if not seen:
+        return None
+    return (
+        sunrise + timedelta(minutes=seen[0]), sunrise + timedelta(minutes=seen[-1]),
+        len(seen) < seen[-1] - seen[0] + 1,
+    )
 
 
 def sun_steps(site: Site, day: date, step_minutes: float) -> list[SunStep]:
