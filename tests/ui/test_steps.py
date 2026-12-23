@@ -233,6 +233,50 @@ class StepsTest(unittest.TestCase):
         self.assertIsNone(dock._building.design)
         self.assertFalse(self.project.readEntry("PlotScout", "design", "")[1])
 
+        # Values changed after deleting must not leak into the restored design.
+        self.child(dock, QSpinBox, "PlotScoutDesignFloors").setValue(7)
+        undo = self.child(dock, QPushButton, "PlotScoutDesignUndo")
+        self.assertFalse(undo.isHidden())
+        undo.click()
+        self.assertEqual(dock._building.design.floors, 4)
+        self.assertEqual(self.child(dock, QSpinBox, "PlotScoutDesignFloors").value(), 4)
+        self.assertTrue(self.project.readEntry("PlotScout", "design", "")[1])
+        self.assertTrue(undo.isHidden())
+
+    def test_a_rectangle_stays_resizable_after_reopening_the_project(self):
+        dock = self.open_dock()
+        shape = self.child(dock, QComboBox, "PlotScoutDesignShape")
+        shape.setCurrentIndex(shape.findData("sized"))
+        width = self.child(dock, QDoubleSpinBox, "PlotScoutDesignWidth")
+        width.setValue(20)
+        dock._building.set_footprint(rectangle(X, Y, 20, 9, 0), (X, Y))
+        saved = self.root / "project.qgz"
+        self.assertTrue(self.project.write(str(saved)))
+        self.project.clear()
+        shape.setCurrentIndex(shape.findData("draw"))
+        width.setValue(12)
+        self.assertTrue(self.project.read(str(saved)))
+        self.app.processEvents()
+        self.assertEqual((shape.currentData(), width.value()), ("sized", 20))
+        width.setValue(30)
+        xs = [point[0] for point in dock._building.design.footprint]
+        self.assertAlmostEqual(max(xs) - min(xs), 30)
+
+    def test_step_three_leads_to_the_sun_data_without_loading(self):
+        dock = self.open_dock()
+        sun = self.child(dock, QCheckBox, "PlotScoutSunDataset")
+        buildings = self.child(dock, QCheckBox, "PlotScoutBuildingsDataset")
+        sun.setChecked(False)
+        buildings.setChecked(False)
+        want = self.child(dock, QPushButton, "PlotScoutSunWantData")
+        self.assertFalse(want.isHidden())
+        want.click()
+        self.assertTrue(sun.isChecked() and buildings.isChecked())
+        self.assertEqual(dock._steps.current, "data")
+        dock._dataset_controls._controller.start.assert_not_called()
+        self.load_data()
+        self.assertTrue(want.isHidden())
+
     def test_a_design_outside_the_data_is_explained(self):
         dock = self.open_dock()
         self.load_data(buildings=False)

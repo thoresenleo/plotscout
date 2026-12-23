@@ -282,6 +282,7 @@ class PlotScoutDock(QDockWidget):
         building.addWidget(self._building)
         export.addWidget(self._export)
         self._building.design_changed.connect(self._design_changed)
+        self._sun.data_wanted.connect(self._select_sun_data)
         self._download_busy = False
         steps.changed.connect(lambda _key: self._show_footer())
 
@@ -293,6 +294,11 @@ class PlotScoutDock(QDockWidget):
             self._run_controller is not None
             and (self._download_busy or self._steps.current in ("site", "data"))
         )
+
+    def _select_sun_data(self) -> None:
+        if self._dataset_controls is not None:
+            self._dataset_controls.select_sun_data()
+        self._steps.open("data")
 
     def _design_changed(self) -> None:
         self._steps.set_done("building", self._building.design is not None)

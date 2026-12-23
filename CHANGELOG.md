@@ -10,7 +10,10 @@ Not released yet.
 - Sketch a building with a flat or gable roof and basement: areas, volumes, excavation and fill, and the shadow and lost sun hours on the neighbours. The design is stored in the project.
 - Export terrain, existing buildings and the design as an OBJ scene for Rhino and other CAD programs, with crisp edges and every building as a closed solid.
 - **Start** is now called **Load data**.
+- Deleting a design can be undone until a new outline is drawn or another project is opened.
+- Step 3 has a button that ticks sun data and buildings in step 2. Loading stays a separate click.
 - Fixed: a run with several datasets could stay at the cache check forever.
+- Fixed: after reopening a project, length, width and rotation change a rectangular design again.
 - Contour interval now starts at 1 m (before: 10 m) and can be set down to 0.5 m.
 - The dock remembers datasets, analyses, resolutions, output settings and the output folder of the last started run in the local QGIS profile. A saved project still suggests its own `PlotScout` folder.
 

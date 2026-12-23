@@ -32,6 +32,8 @@ from .steps import Section, StepContext, note, primary
 from .sun_step import SunStep
 
 PROJECT_SCOPE, PROJECT_KEY = "PlotScout", "design"
+# Centre, length, width and rotation of a rectangle, so it stays adjustable.
+RECTANGLE_KEY = "design_rectangle"
 EMBER_RGB = (184, 72, 26)
 
 _DESIGN_ERRORS = {
@@ -61,6 +63,10 @@ class BuildingStep(QWidget):
         self._footprint: tuple = ()
         # Centre of a rectangle with size, which follows later size changes.
         self._centre: tuple[float, float] | None = None
+        # Centre and sizes that made the current footprint, if it is a rectangle.
+        self._rectangle: tuple[float, ...] | None = None
+        # Project entries of the last deleted design.
+        self._deleted: tuple | None = None
         self._design: Design | None = None
         self._loading = False
         self._grid = None
@@ -196,10 +202,14 @@ class BuildingStep(QWidget):
         self._remove = QPushButton(label("Delete design", "Entwurf löschen"))
         self._remove.setObjectName("PlotScoutDesignDelete")
         layout.addWidget(self._remove)
+        self._restore = QPushButton(label("&Undo delete", "Löschen &rückgängig"))
+        self._restore.setObjectName("PlotScoutDesignUndo")
+        layout.addWidget(self._restore)
 
         self._shape.currentIndexChanged.connect(self._shape_changed)
         self._draw.clicked.connect(self._start_drawing)
         self._remove.clicked.connect(self.clear)
+        self._restore.clicked.connect(self._undo_delete)
         self._impact.clicked.connect(self._calculate)
         for spin in (self._width, self._depth, self._rotation):
             spin.valueChanged.connect(self._resize)
@@ -276,6 +286,11 @@ class BuildingStep(QWidget):
         """Replace the outline, in EPSG:31254 metres."""
         self._footprint = clean_ring(points)
         self._centre = centre
+        self._rectangle = None if centre is None else (
+            *centre, self._width.value(), self._depth.value(), self._rotation.value()
+        )
+        if self._footprint:
+            self._deleted = None
         self._input()
 
     def _resize(self, *_args) -> None:
@@ -436,6 +451,8 @@ class BuildingStep(QWidget):
         self._draw.setEnabled(self._tool is not None and not busy)
         self._remove.setVisible(bool(self._footprint))
         self._remove.setEnabled(not busy)
+        self._restore.setVisible(self._deleted is not None)
+        self._restore.setEnabled(not busy)
 
     def _update_moment(self) -> None:
         day = self._sun.day().strftime(self._label("%Y-%m-%d", "%d.%m.%Y"))
@@ -452,14 +469,18 @@ class BuildingStep(QWidget):
         self._update_buttons()
 
     def _store(self) -> None:
-        QgsProject.instance().writeEntry(
-            PROJECT_SCOPE, PROJECT_KEY, json.dumps(self._design.as_dict())
-        )
+        project = QgsProject.instance()
+        project.writeEntry(PROJECT_SCOPE, PROJECT_KEY, json.dumps(self._design.as_dict()))
+        if self._rectangle is None:
+            project.removeEntry(PROJECT_SCOPE, RECTANGLE_KEY)
+        else:
+            project.writeEntry(PROJECT_SCOPE, RECTANGLE_KEY, json.dumps(self._rectangle))
 
     def _reset(self) -> None:
         if self._tool is not None:
             self._tool.cancel()
         self._footprint, self._centre, self._design = (), None, None
+        self._rectangle = self._deleted = None
         self._result.hide()
         self._show()
 
@@ -490,14 +511,51 @@ class BuildingStep(QWidget):
         finally:
             self._loading = False
         self._footprint, self._design = design.footprint, design
+        self._load_rectangle()
         self._gable.setVisible(design.roof == GABLE)
         self._level.setVisible(design.ground_level_m is not None)
         self._level_caption.setVisible(design.ground_level_m is not None)
         self._show()
 
+    def _load_rectangle(self) -> None:
+        """A stored rectangle can be resized again after reopening the project."""
+        text, found = QgsProject.instance().readEntry(PROJECT_SCOPE, RECTANGLE_KEY, "")
+        if not found or not text:
+            return
+        try:
+            x, y, width, depth, rotation = (float(value) for value in json.loads(text))
+        except (ValueError, TypeError):
+            return
+        self._loading = True
+        try:
+            self._shape.setCurrentIndex(self._shape.findData("sized"))
+            self._width.setValue(width)
+            self._depth.setValue(depth)
+            self._rotation.setValue(rotation)
+        finally:
+            self._loading = False
+        self._centre = (x, y)
+        self._rectangle = (x, y, width, depth, rotation)
+
     def clear(self) -> None:
-        QgsProject.instance().removeEntry(PROJECT_SCOPE, PROJECT_KEY)
+        project = QgsProject.instance()
+        deleted = None if self._design is None else tuple(
+            (key, project.readEntry(PROJECT_SCOPE, key, "")[0])
+            for key in (PROJECT_KEY, RECTANGLE_KEY)
+        )
+        for key in (PROJECT_KEY, RECTANGLE_KEY):
+            project.removeEntry(PROJECT_SCOPE, key)
         self._reset()
+        self._deleted = deleted
+        self._update_buttons()
+
+    def _undo_delete(self) -> None:
+        if self._deleted is None:
+            return
+        for key, text in self._deleted:
+            if text:
+                QgsProject.instance().writeEntry(PROJECT_SCOPE, key, text)
+        self._load()
 
     def _calculate(self) -> None:
         project = QgsProject.instance()

@@ -28,6 +28,8 @@ Unter **Weitere Daten**, **Auswertungen** und **Ausgabeformate** liegen Straßen
 
 Datum und Uhrzeit (österreichische Zeit) wählen.
 
+Fehlen die Sonnendaten noch, hakt **Daten in Schritt 2 auswählen** das Nötige an. Geladen wird erst mit **Daten laden**.
+
 - **Schatten berechnen:** Layer mit allem, was in diesem Moment im Schatten liegt.
 - **Sonnenstunden des Tages:** Raster mit den Stunden direkter Sonne je Zelle.
 
@@ -38,6 +40,8 @@ Gelände, Gebäude und Bäume werfen Schatten, ferne Berge als ein Horizont für
 **Ecken zeichnen** (oder **Rechteck mit Maßen**) und den Grundriss in die Karte setzen. Geschosse, Geschosshöhe, Flach- oder Satteldach und Kellergeschosse einstellen. Darunter stehen Grundfläche, Brutto-Geschossfläche, Rauminhalt, Höhen, Aushub und Auffüllung. Der Aushub rechnet mit senkrechten Baugrubenwänden ohne Böschung.
 
 **Schatten auf Nachbarn** nimmt Datum und Uhrzeit aus Schritt 3 und zeigt, wo wie viel Sonne verloren geht. Ein Bestandsgebäude unter Ihrem Grundriss gilt dabei als abgebrochen. Das ist kein rechtliches Schattengutachten.
+
+**Entwurf löschen** lässt sich mit **Löschen rückgängig** zurücknehmen, solange kein neuer Grundriss gezeichnet und kein anderes Projekt geöffnet wurde.
 
 Der Entwurf wird im QGIS-Projekt gespeichert: Projekt speichern, sonst ist er weg.
 

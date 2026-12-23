@@ -22,6 +22,7 @@ DEFAULT_STEP_MINUTES = 10
 class SunStep(QWidget):
     # The date or time changed. Other steps calculate for the same moment.
     moment_changed = pyqtSignal()
+    data_wanted = pyqtSignal()
 
     def __init__(self, context: StepContext) -> None:
         super().__init__()
@@ -34,6 +35,16 @@ class SunStep(QWidget):
 
         self._data_note = note(name="PlotScoutSunData", muted=True)
         layout.addWidget(self._data_note)
+        self._want_data = QPushButton(label(
+            "Select data in step &2", "Daten in Schritt &2 auswählen"
+        ))
+        self._want_data.setObjectName("PlotScoutSunWantData")
+        self._want_data.setToolTip(label(
+            "Ticks sun data and buildings. Nothing is downloaded yet.",
+            "Hakt Sonnendaten und Gebäude an. Es wird noch nichts geladen.",
+        ))
+        self._want_data.clicked.connect(self.data_wanted)
+        layout.addWidget(self._want_data)
 
         self._date = QDateEdit(QDate.currentDate())
         self._date.setObjectName("PlotScoutSunDate")
@@ -128,6 +139,7 @@ class SunStep(QWidget):
         label = self._label
         data = find_sun_data(QgsProject.instance())
         self._data = data
+        self._want_data.setVisible(data is None)
         if data is None:
             self._data_note.setText(label(
                 "No sun data yet. In step 2, tick “Sun data” and load it for your area.",

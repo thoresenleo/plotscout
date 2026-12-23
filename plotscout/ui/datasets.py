@@ -399,6 +399,12 @@ class DatasetControls(QObject):
         path = Path(self._folder.filePath())
         return path if path.is_absolute() else None
 
+    def select_sun_data(self) -> None:
+        """Tick what the sun and building steps need. Loading stays a separate click."""
+        if not self._busy:
+            self._sun.setChecked(True)
+            self._datasets[BUILDINGS.dataset_id].setChecked(True)
+
     def set_study_area(self, area: StudyArea | None) -> None:
         self._study_area = area
         self._input_changed()
