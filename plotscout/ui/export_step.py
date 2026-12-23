@@ -104,12 +104,16 @@ class ExportStep(QWidget):
 
         def report(result, error: str) -> None:
             if result is None:
+                self._result.setToolTip("")
                 self._result.setText(error)
                 self._result.show()
                 return
             self._folder = result.path.parent
+            # A full path cannot wrap and would widen the whole dock.
+            self._result.setToolTip(str(result.path))
             lines = [
-                label("Saved: {p}", "Gespeichert: {p}").format(p=str(result.path)),
+                label("Saved: {file}", "Gespeichert: {file}").format(file=result.path.name),
+                label("Folder: {folder}", "Ordner: {folder}").format(folder=result.path.parent.name),
                 label("Existing buildings: {n}", "Bestandsgebäude: {n}").format(
                     n=result.existing + result.replaced
                 ),

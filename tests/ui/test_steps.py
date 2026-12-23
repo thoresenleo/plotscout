@@ -213,6 +213,8 @@ class StepsTest(unittest.TestCase):
         self.wait(dock)
         text = self.child(dock, QLabel, "PlotScoutSceneResult").text()
         self.assertIn("Gespeichert", text)
+        # A long path would widen the dock and cut off its buttons.
+        self.assertNotIn(str(self.root), text)
         self.assertEqual(len(list(self.root.glob("plotscout-scene-*/plotscout_scene.obj"))), 1)
 
         stored = json.loads(self.project.readEntry("PlotScout", "design", "")[0])
