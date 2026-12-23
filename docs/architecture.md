@@ -52,7 +52,7 @@ The area calculation is planar in EPSG:31254. Polygon and multipolygon features 
 
 The dock supports terrain, building roof outlines, roads and paths, imagery, terrain derivatives and figure-ground styling.
 
-Use one vertically scrolling column with QGIS theme defaults. Keep the primary action and status below the scrolling form so that cancellation remains within reach in a short dock. Show each section as soon as it has working controls.
+The first version used one scrolling column; version 0.2 replaced it with five steps (see below), and the rules here apply within each step. Keep the primary action and status below the scrolling form so that cancellation remains within reach in a short dock. Show each section as soon as it has working controls.
 
 | Section | User action and feedback |
 |---|---|
@@ -77,6 +77,22 @@ The UI consumes enabled descriptors and invokes a plugin-injected run controller
 - Localize complete messages and format units using the UI locale. Example recoverable error in English and German: “The download timed out. Try again.” / “Der Download hat zu lange gedauert. Versuchen Sie es erneut.”
 - Test a narrow dock and 200% desktop scaling in both languages. Verify that long path and status text leave the primary action reachable. Check keyboard-only start and cancel, and use NVDA on Windows to confirm that controls have names and state changes can be found with the screen reader.
 - Test run states using a controllable fake workflow in UI tests. Check explicit opt-in, readiness, stage and progress changes, one cancellation request, retry, late events and reload. The M2 Desktop smoke test must also verify the real output layer from the installed ZIP.
+
+### Version 0.2: sun, building and 3D
+
+The dock is an accordion of five steps (`ui/dock.py`, `ui/steps.py`): site, data (`ui/datasets.py`), sun (`ui/sun_step.py`), building (`ui/building_step.py`) and export (`ui/export_step.py`). `ui/theme.py` styles the dock only.
+
+| Module | Content |
+|---|---|
+| `analysis/sun.py`, `analysis/shadow.py` | Sun position and time, shadow casting and horizon on NumPy grids, without QGIS |
+| `design/building.py` | Footprint, roof shapes, figures, earthwork and closed meshes |
+| `workflow/site.py` | Loads a run's grids and computes shadows, sun hours, design impact and the scene |
+| `workflow/compute.py` | One cancellable local calculation in a QGIS task |
+| `outputs/scene.py`, `outputs/site_layers.py` | OBJ scene; result layers and lookup of loaded runs |
+
+Sun datasets are ordinary runs: `RunController` writes their whole grids and marks the layers with the custom properties `plotscout/role` and `plotscout/run`. Later steps find the newest run through these properties, so they work after a project is reopened. The design is stored in the project entry `PlotScout/design`. Local results go into new folders next to the run they came from.
+
+A job that follows another job's completion callback is started from the event loop, because a task added inside the callback can stay queued.
 
 ### M2 implementation
 

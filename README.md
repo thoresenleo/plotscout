@@ -2,7 +2,7 @@
 
 PlotScout is a free, open-source QGIS plugin for architectural site studies. The first target region is Tyrol, Austria.
 
-PlotScout is experimental. It downloads terrain and surface models, building roof outlines, roads and paths, cadastral parcels, the zoning plan, river flood zones and an orthophoto from Land Tirol (TIRIS) for a selected area in Tyrol. It can derive contours, slope, aspect, a figure-ground layer and estimated building heights, and export a site plan as PDF, DXF, OBJ or STL. Results are information only, not legally binding. The dock follows the QGIS interface language for German and English.
+PlotScout is experimental. It downloads terrain and surface models, building roof outlines, roads and paths, cadastral parcels, the zoning plan, river flood zones and an orthophoto from Land Tirol (TIRIS) for a selected area in Tyrol. It can derive contours, slope, aspect, a figure-ground layer and estimated building heights, and export a site plan as PDF, DXF, OBJ or STL. It calculates shadows and hours of sun, sketches a simple building with its areas, volumes, excavation and shadow on the neighbours, and exports terrain, existing buildings and the design as a 3D model. Results are information only, not legally binding. The dock follows the QGIS interface language for German and English.
 
 ## Requirements and tested platforms
 
@@ -29,7 +29,7 @@ PlotScout is available as a GitHub release. It is not in the QGIS plugin catalog
 
 **From a GitHub release**
 
-Download the `plotscout-<version>.zip` attached to the release, then install it as a ZIP (below). GitHub's automatic **Source code** archives are not installable plugin packages.
+The sun, shadow, building and 3D features are in version 0.2.0, which is not released yet; build it from source. For a released version, download the `plotscout-<version>.zip` attached to the release, then install it as a ZIP (below). GitHub's automatic **Source code** archives are not installable plugin packages.
 
 **From a ZIP**
 
@@ -41,14 +41,65 @@ To build the ZIP from source, run `python scripts/package_plugin.py` from a sour
 
 ## Run a Tyrol site study
 
-1. To find your site in an empty project, pick a **Base map** (street map, aerial image or terrain relief), press **Show base map** and zoom in. Then choose an area method in the dock. **Selected polygon** takes one existing feature with **Apply selection**. For **Rectangle**, drag across the map or click two opposite corners. For **Rectangle with size**, type width, height and rotation (counterclockwise), then click the center; changing a value afterwards updates the rectangle. For **Draw polygon**, left-click the vertices and finish with right-click or Enter. For **Point and radius**, enter metres and click the center on the map. Esc cancels an active map capture. To keep an area, name it and press **Save area**, then save the QGIS project.
-2. Select the datasets you need. PlotScout remembers your choices from the last started run. For **Terrain model**, choose 0.5, 1, 2, 5 (default) or 10 m. **Contours**, **Slope** and **Aspect** use the terrain model at that resolution. **Figure-ground from buildings** uses building roof outlines. For **Orthophoto**, choose 0.2, 0.5 (default), 1 or 2 m. **Parcels**, **Zoning plan**, **Flood hazard zones** and **Flood function areas** add planning layers. They are information only, not a legal document. The hazard layers cover river floods; torrent and avalanche zones of the Wildbach- und Lawinenverbauung are **not** included, so an empty layer does not mean a site is safe. **Site plan as PDF** writes `plan.pdf` at a common scale.
+A German quick guide is in [docs/kurzanleitung.md](docs/kurzanleitung.md).
 
-Tick **DXF for CAD** to also get `site.dxf`, or **3D terrain as OBJ** or **STL** for a terrain surface in metres (no walls or base, up to one million cells). **Building heights** needs **Buildings**, **Terrain model** and **Surface model** at 0.5 or 1 m. Choose an output folder and press **Start**. On a cache miss, PlotScout sends the study area's bounding box to TIRIS. Use **Cancel** to stop an active run.
-   The DXF uses metres in EPSG:31254 with the layers `HOEHENLINIEN` (contours, needs **Contours**), `GEBAEUDE` (buildings), `STRASSEN` (roads and paths) and `QUELLE` (the credit; keep it with the drawing). Heights need **Terrain model**: contours lie at their level, roads follow the ground, and each building outline lies flat at its lowest ground point. With **Building heights**, `GEBAEUDE_DACH` repeats each outline at its estimated roof level, and the building layer gets `ground_m`, `height_m` (median) and `height_max_m` (95th percentile). These are estimates from laser scan models, not surveyed heights.
-3. PlotScout adds the files under **PlotScout** in the layer tree and saves each source, license and coverage in `source.json`. Buildings, roads and paths, contours and figure-ground are editable GeoPackages. Terrain, slope, aspect and orthophotos are masked GeoTIFFs. To view the figure-ground on its own, leave only its layer visible.
+The dock has five steps. A tick marks a step that already has something in it. **Load data** in the footer belongs to steps 1 and 2; calculations in steps 3 to 5 run locally and can be canceled.
 
-PlotScout measures areas and buffers points in EPSG:31254. The area and its request envelope each have a 10 km² limit. Terrain is also limited to four million cells, about 1 km² at 0.5 m and 4 km² at 1 m. For dense urban areas or high-resolution orthophotos, choose a smaller area or a coarser image resolution when the dataset limit is reached. Building and road completeness is unknown. In the orthophoto, PlotScout treats pure-black pixels as transparent because the service uses them to fill areas without data. Valid cached requests can be repeated offline. [TIRIS sources and limits](docs/data-sources.md)
+### 1. Site
+
+To find your site in an empty project, pick a **Base map** (street map, aerial image or terrain relief), press **Show base map** and zoom in. Then choose an area method:
+
+- **Selected polygon** takes one existing feature with **Apply selection**.
+- **Rectangle**: drag across the map or click two opposite corners.
+- **Rectangle with size**: type width, height and rotation (counterclockwise), then click the center. Changing a value updates the rectangle.
+- **Draw polygon**: left-click the vertices and finish with right-click or Enter.
+- **Point and radius**: enter metres and click the center.
+
+Esc cancels a map capture. Under **Saved areas** you can name an area and keep it in the QGIS project. Choose the area generously: buildings are only loaded inside it, so neighbours outside are not counted.
+
+### 2. Data
+
+Tick what you need, choose an output folder and press **Load data**. PlotScout remembers your choices. For the steps after this, tick:
+
+- **Sun data** for sun, shadows and design (steps 3 to 5),
+- **Buildings** to count neighbouring buildings and to export them.
+
+**Sun data** loads the terrain and surface model with 200 m of surroundings (1 m by default, under **Output formats**) and the mountains up to 10 km at 20 m.
+
+**Terrain model** can be 0.5, 1, 2, 5 (default) or 10 m; **Orthophoto** 0.2, 0.5 (default), 1 or 2 m. **More data** holds roads and paths, parcels, the zoning plan and the river flood layers. Planning layers are information only, not a legal document. The hazard layers cover river floods; torrent and avalanche zones are **not** included, so an empty layer does not mean a site is safe. **Terrain analyses** holds contours, slope, aspect, figure-ground and building heights (needs **Buildings**, **Terrain model** and **Surface model** at 0.5 or 1 m). **Output formats** holds a site plan as `plan.pdf`, **DXF for CAD** and the terrain alone as OBJ or STL (up to one million cells).
+
+On a cache miss, PlotScout sends the bounding box of the area (with the surroundings for sun data) to TIRIS. Results appear under **PlotScout** in the layer tree; each run folder has a `source.json` with sources, license and coverage.
+
+The DXF uses metres in EPSG:31254 with the layers `HOEHENLINIEN` (contours), `GEBAEUDE` (buildings), `STRASSEN` (roads and paths) and `QUELLE` (the credit; keep it with the drawing). Heights need **Terrain model**. With **Building heights**, `GEBAEUDE_DACH` repeats each outline at its estimated roof level, and the building layer gets `ground_m`, `height_m` (median) and `height_max_m` (95th percentile).
+
+### 3. Sun
+
+Choose a date (buttons for 21 December, March and June) and a time in Austrian clock time. The dock shows the sun's azimuth and elevation, sunrise and sunset.
+
+- **Calculate shadows** adds a layer with the shaded ground and roofs at that moment.
+- **Sun hours of the day** adds a raster with the hours of direct sun for every cell.
+
+Terrain, buildings and trees of the surface model cast shadows. Distant mountains are taken as one skyline for the site. Clouds are not considered.
+
+### 4. Building
+
+Choose **Draw corners** and **Draw on map**, or **Rectangle with size** and **Place on map**. Set storeys, storey height, a flat or gable roof with pitch, and basement storeys. Under **Advanced**: basement height, floor slab, working space around the pit and the ground floor level (from the terrain unless you type it).
+
+The figures show footprint, gross floor area, volume above and below ground, height or eaves and ridge, and the excavation and fill volumes (vertical pit walls, no slopes). They are early design estimates.
+
+**Shadow on neighbours** uses the date and time of step 3. It reports the area that loses at least half an hour of sun, the largest loss, the new shadow at the chosen time and the affected neighbouring buildings, and adds both as layers. The design replaces the surface inside its outline, so an existing building there counts as demolished. This is not a legal shadow study.
+
+The design is stored in the QGIS project; save the project to keep it.
+
+### 5. Export
+
+**Export 3D model** writes `plotscout_scene.obj` with a material file into a new run folder. It contains the terrain (with surroundings if sun data is loaded), existing buildings as flat-roofed volumes at their estimated height, and your design. Groups: `Gelaende`, `Bestand`, `Bestand_unter_Entwurf`, `Entwurf`, `Entwurf_Keller`. Units are metres with Z up. The model is moved near the origin; the offset is in the file header and in `scene.json`. Tick **Keep map coordinates** under **Advanced** to keep EPSG:31254 coordinates.
+
+In Rhino, use **Import**, switch off **Map OBJ Y to Rhino Z** and set the model units to metres. Import in Rhino has not been tested yet.
+
+### Limits
+
+PlotScout measures areas in EPSG:31254. The area and its request envelope each have a 10 km² limit. Elevation grids are limited to four million cells, about 1 km² at 0.5 m and 4 km² at 1 m; sun data includes 200 m around the area in that count. Building and road completeness is unknown. In the orthophoto, pure-black pixels are treated as transparent. Valid cached requests can be repeated offline. [TIRIS sources, methods and limits](docs/data-sources.md)
 
 ## Project links
 

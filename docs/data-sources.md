@@ -55,6 +55,16 @@ Checked 2026-12-22. The same WCS publishes the surface model with buildings and 
 
 Building heights are the surface minus the terrain model inside each roof outline. On a 200 m sample in central Innsbruck all 45 outlines got a value, with a median of 14.3 m and a maximum of 37.8 m. They have not been compared with surveyed heights. Trees over roofs and different survey dates of outlines and models distort them.
 
+### Sun data and calculation methods
+
+**Sun data** uses the same WCS coverages as the terrain and surface model, on the whole grid without a polygon mask: terrain and surface with 200 m around the study area (0.5, 1, 2 or 5 m, default 1 m) and, for distant mountains, the 5 m terrain resampled to 20 m within 10 km of the site centre, clipped to the Tyrol coverage. Mountains outside that box, including those beyond the state border, are not seen. The horizon request has not been run against the live service yet.
+
+The sun position follows the NOAA solar calculator (J. Meeus, *Astronomical Algorithms*). Its tests compare it with JPL Horizons (DE441) for Innsbruck and with the NREL SPA example, within 0.02 degrees. Austrian civil time uses the EU summer time rule.
+
+A cell of the surface model is shaded when the model rises above the line to the sun; roofs and ground are treated alike. The skyline of the mountains includes Earth curvature and standard refraction and is taken once for the site centre. Sun hours add equal spans of the daylight, 10 minutes by default. Clouds, the sun's disc and vegetation transparency are not modelled: trees shade like solid bodies.
+
+The design comparison puts the building into the surface model and repeats the calculation. A neighbouring building counts as affected when a cell on or within 2 m of its roof outline loses at least half an hour.
+
 ### Parcels, zoning plan and flood zones
 
 Checked 2026-12-22 with live requests. All are queried like the buildings, within the same feature and transfer limits.
@@ -116,6 +126,8 @@ State of `0.1.0-rc.2`, checked with synthetic fixtures on QGIS 3.44.14 for Windo
 | `slope.tif`, `aspect.tif` tags | Yes | Yes | Yes |
 | GeoPackages (QGIS metadata stored in the file) | Yes | Yes, in the abstract | Yes |
 | QGIS layer metadata (kept in the saved project) | Yes | Yes | Yes |
+
+Since 0.2.0, shadow and sun-hour rasters carry the credit and license as GeoTIFF tags and in a `sun.json` or `design.json` beside them, and the OBJ scene has the credit in its header and in `scene.json`.
 
 Tools other than QGIS may not read the metadata stored in a GeoPackage. Pass `source.json` along when a result goes to such a tool. Map layouts need the credit added by hand.
 

@@ -1,7 +1,16 @@
 # Changelog
 
-## Unreleased
+## 0.2.0
 
+Not released yet.
+
+- The dock now has five steps: site, data, sun, building and export, in a light style that applies to the dock only. Rarely used options are folded away.
+- **Sun data**: terrain and surface model with 200 m of surroundings and the mountains up to 10 km.
+- Shadows at a date and time, and hours of direct sun per day as a raster.
+- Sketch a building with a flat or gable roof and basement: areas, volumes, excavation and fill, and the shadow and lost sun hours on the neighbours. The design is stored in the project.
+- Export terrain, existing buildings and the design as an OBJ scene for Rhino and other CAD programs.
+- **Start** is now called **Load data**.
+- Fixed: a run with several datasets could stay at the cache check forever.
 - Contour interval now starts at 1 m (before: 10 m) and can be set down to 0.5 m.
 - The dock remembers datasets, analyses, resolutions, output settings and the output folder of the last started run in the local QGIS profile. A saved project still suggests its own `PlotScout` folder.
 

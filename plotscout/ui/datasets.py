@@ -526,7 +526,8 @@ class DatasetControls(QObject):
         self._estimate.setText(estimate)
         self._estimate.setVisible(bool(estimate))
         if self._study_area is None:
-            hint = label("Apply a study area.", "Übernehmen Sie ein Untersuchungsgebiet.")
+            hint = label("First choose your area in step 1.",
+                         "Legen Sie zuerst in Schritt 1 ein Gebiet fest.")
         elif not self._sun.isChecked() and not any(
             option.isChecked() for option in self._datasets.values()
         ):

@@ -18,6 +18,8 @@ $env:QT_QPA_PLATFORM = 'offscreen'
 & 'C:/Program Files/QGIS 3.44.14/bin/python-qgis-ltr.bat' -m unittest discover -s tests -v
 ```
 
+On Windows, the UI tests point offscreen Qt to the system fonts (`tests/ui/__init__.py`); without fonts it measures far too wide. The sun position is tested against published reference values, shadows against geometry with known lengths, and the design, scene and dock steps against synthetic grids.
+
 ## QGIS Desktop smoke test
 
 Use the QGIS runtime for plugin tests. The system Python used for packaging may not import PyQGIS because the standalone Windows installer includes its own Python, Qt, GDAL and providers. The test starts QGIS Desktop offscreen with separate temporary profiles, installs the ZIP through the plugin manager and checks that Python loads PlotScout from the profile. It exercises the toolbar, translated dock, keyboard selection, invalid geometry and retry, layer removal, close/reopen and unload/reload. The time limit is 60 seconds per language.

@@ -37,6 +37,7 @@ def build(output_directory: Path) -> Path:
         "SECURITY.md",
         "docs/architecture.md",
         "docs/data-sources.md",
+        "docs/kurzanleitung.md",
         "docs/releasing.md",
         "docs/testing.md",
     ):
