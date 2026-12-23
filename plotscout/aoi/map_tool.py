@@ -21,12 +21,14 @@ class StudyAreaMapTool(QgsMapTool):
     segment_type = Qgis.GeometryType.Polygon
     max_vertices = 4000
 
-    def __init__(self, canvas: QgsMapCanvas, project: QgsProject) -> None:
+    def __init__(
+        self, canvas: QgsMapCanvas, project: QgsProject, color: tuple[int, int, int] = (30, 105, 175)
+    ) -> None:
         super().__init__(canvas)
         self._project = project
         self._band = QgsRubberBand(canvas, self.segment_type)
-        self._band.setStrokeColor(QColor(30, 105, 175))
-        self._band.setFillColor(QColor(30, 105, 175, 45))
+        self._band.setStrokeColor(QColor(*color))
+        self._band.setFillColor(QColor(*color, 45))
         self._band.setWidth(2)
         self.setCursor(QCursor(Qt.CursorShape.CrossCursor))
         self._drawing = False

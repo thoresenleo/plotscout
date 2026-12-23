@@ -22,7 +22,7 @@ class PackageTest(unittest.TestCase):
                 self.assertIsNone(archive.testzip())
                 self.assertEqual(entries, sorted(set(entries)))
                 self.assertTrue(all(name.startswith("plotscout/") for name in entries))
-                for name in ("__init__.py", "metadata.txt", "icon.svg", "LICENSE", "README.md"):
+                for name in ("__init__.py", "metadata.txt", "icon.svg", "LICENSE", "README.md", "ui/icons/check.svg"):
                     self.assertIn(f"plotscout/{name}", entries)
                 for name in entries:
                     if name.endswith(".py"):

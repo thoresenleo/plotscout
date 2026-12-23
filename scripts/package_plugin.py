@@ -25,6 +25,8 @@ def build(output_directory: Path) -> Path:
     }
     for name in ("metadata.txt", "icon.svg"):
         files[f"{PACKAGE}/{name}"] = plugin / name
+    for path in (plugin / "ui" / "icons").glob("*.svg"):
+        files[f"{PACKAGE}/ui/icons/{path.name}"] = path
     for name in (
         "AGENTS.md",
         "CHANGELOG.md",

@@ -4,8 +4,8 @@
 from pathlib import Path
 
 from qgis.core import (
-    QgsColorRampShader, QgsPalettedRasterRenderer, QgsProject, QgsRasterLayer,
-    QgsRasterShader, QgsSingleBandPseudoColorRenderer,
+    QgsColorRampShader, QgsMapLayer, QgsPalettedRasterRenderer, QgsProject, QgsProviderRegistry,
+    QgsRasterLayer, QgsRasterShader, QgsSingleBandPseudoColorRenderer,
 )
 from qgis.PyQt.QtGui import QColor
 
@@ -31,6 +31,28 @@ def find_sun_data(project: QgsProject) -> SunData | None:
         if data is not None:
             return data
     return None
+
+
+def _newest(project: QgsProject, role: str) -> QgsMapLayer | None:
+    layers = [
+        layer for layer in project.mapLayers().values()
+        if layer.customProperty(ROLE_PROPERTY) == role
+    ]
+    # Run folders carry their UTC time in the name.
+    return max(
+        layers, key=lambda layer: Path(layer.customProperty(RUN_PROPERTY) or "").name,
+        default=None,
+    )
+
+
+def find_layer_file(project: QgsProject, role: str) -> tuple[Path, str | None] | None:
+    """File and table of the newest loaded result of one kind, if it still exists."""
+    layer = _newest(project, role)
+    if layer is None:
+        return None
+    parts = QgsProviderRegistry.instance().decodeUri(layer.providerType(), layer.source())
+    path = Path(parts.get("path") or layer.source())
+    return (path, parts.get("layerName") or None) if path.is_file() else None
 
 
 def _load(path: Path, title: str, role: str) -> QgsRasterLayer:
@@ -70,12 +92,15 @@ def _ramp(layer: QgsRasterLayer, stops: tuple, suffix: str, opacity: float) -> N
     layer.setRenderer(renderer)
 
 
-def add_shadow_layer(project: QgsProject, path: Path, title: str, names: tuple[str, str]) -> None:
+def add_shadow_layer(
+    project: QgsProject, path: Path, title: str, names: tuple[str, str],
+    color: tuple[int, int, int, int] = (30, 34, 60, 140),
+) -> None:
     """names label sunlit and shaded cells."""
     layer = _load(path, title, "shadow")
     classes = [
         QgsPalettedRasterRenderer.Class(0, QColor(0, 0, 0, 0), names[0]),
-        QgsPalettedRasterRenderer.Class(1, QColor(30, 34, 60, 140), names[1]),
+        QgsPalettedRasterRenderer.Class(1, QColor(*color), names[1]),
     ]
     layer.setRenderer(QgsPalettedRasterRenderer(layer.dataProvider(), 1, classes))
     _add(project, layer)

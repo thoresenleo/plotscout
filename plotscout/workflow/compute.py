@@ -90,6 +90,12 @@ class ComputeJob(QObject):
                 publish(result)
             except RunError as failure:
                 result, code = None, failure.code
+            except Exception as failure:
+                result, code = None, RunErrorCode.UNEXPECTED
+                QgsMessageLog.logMessage(
+                    f"calculation code={code.value} type={type(failure).__name__}",
+                    "PlotScout", Qgis.MessageLevel.Warning,
+                )
         self.finished.emit(result, code)
 
     def cancel(self) -> None:

@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Native controls for adopting an existing QGIS polygon selection."""
+"""The dock: five steps from the site to the 3D export."""
 
 from collections.abc import Callable
 
@@ -22,7 +22,7 @@ from qgis.PyQt.QtWidgets import (
     QComboBox,
     QDockWidget,
     QDoubleSpinBox,
-    QGroupBox,
+    QFrame,
     QLabel,
     QPushButton,
     QScrollArea,
@@ -34,10 +34,17 @@ from qgis.PyQt.QtWidgets import (
 from ..aoi.map_tool import StudyAreaMapTool
 from ..aoi.selection import MAX_RADIUS_M, TYROL_CRS, study_area_from_rectangle
 from ..contracts import StudyArea, StudyAreaError, StudyAreaErrorCode
+from ..outputs.site_layers import find_layer_file, find_sun_data
+from ..workflow.compute import ComputeJob
 from ..workflow.run import RunController
+from . import theme
 from .basemap import BaseMapControls
+from .building_step import BuildingStep
 from .datasets import DatasetControls
+from .export_step import ExportStep
 from .saved import SavedAreaControls
+from .steps import Calculations, Section, StepContext, Steps
+from .sun_step import SunStep
 
 
 _ERROR_MESSAGES = {
@@ -136,7 +143,9 @@ class PlotScoutDock(QDockWidget):
         translation = QgsApplication.instance().translation().replace("-", "_")
         self._german = translation.split("_", 1)[0].lower() == "de"
         self._locale = QLocale("de" if self._german else "en")
+        self._job = ComputeJob(QgsProject.instance(), self)
         self._build_ui()
+        theme.apply(self)
 
         self._layer_picker.layerChanged.connect(self._set_layer)
         self._apply_button.clicked.connect(self._apply_selection)
@@ -146,7 +155,11 @@ class PlotScoutDock(QDockWidget):
         if self._map_tool is not None:
             self._map_tool.finished.connect(self._capture_finished)
             project.cleared.connect(self._capture_input_changed)
+        for signal in (project.layersAdded, project.layersRemoved, project.cleared):
+            signal.connect(self._refresh_steps)
         self._set_layer(self._layer_picker.currentLayer())
+        self._refresh_steps()
+        self._steps.open("site")
 
     @property
     def study_area(self) -> StudyArea | None:
@@ -158,23 +171,34 @@ class PlotScoutDock(QDockWidget):
 
     def _build_ui(self) -> None:
         panel = QWidget()
+        panel.setObjectName("PlotScoutPanel")
         panel_layout = QVBoxLayout(panel)
         panel_layout.setContentsMargins(0, 0, 0, 0)
-        content = QWidget()
-        sections = QVBoxLayout(content)
+        panel_layout.setSpacing(0)
+        steps = self._steps = Steps()
         scroll = QScrollArea()
         scroll.setWidgetResizable(True)
         scroll.setFrameShape(QScrollArea.Shape.NoFrame)
-        scroll.setWidget(content)
+        scroll.setWidget(steps)
         panel_layout.addWidget(scroll)
         self.setWidget(panel)
+        label = self._label
 
-        area = QGroupBox(self._label("Study area", "Untersuchungsgebiet"))
+        site = steps.add("site", label("Site", "Standort"))
+        data = steps.add("data", label("Data", "Daten"))
+        sun = steps.add("sun", label("Sun", "Sonne"))
+        building = steps.add("building", label("Building", "Gebäude"))
+        export = steps.add("export", label("Export", "Export"))
+        steps.finish()
+
+        area = QWidget()
         area.setObjectName("PlotScoutStudyArea")
         layout = QVBoxLayout(area)
-        region = QLabel(self._label("Tyrol (Austria)", "Tirol (Österreich)"))
+        layout.setContentsMargins(0, 0, 0, 0)
+        region = QLabel(label("Tyrol (Austria)", "Tirol (Österreich)"))
         region.setObjectName("PlotScoutRegion")
         region.setWordWrap(True)
+        region.setProperty("muted", True)
         layout.addWidget(region)
         if self._canvas is not None:
             layout.addWidget(BaseMapControls(area, self._canvas, self._label))
@@ -226,20 +250,62 @@ class PlotScoutDock(QDockWidget):
         self._status.setWordWrap(True)
         layout.addWidget(self._status)
         if self._saved is not None:
-            layout.addWidget(self._saved)
+            saved = Section(label("Saved areas", "Gespeicherte Gebiete"), "PlotScoutMore_saved")
+            saved.content.addWidget(self._saved)
+            layout.addWidget(saved)
+        site.addWidget(area)
 
-        sections.addWidget(area)
+        self._run_footer = QFrame()
+        self._run_footer.setProperty("footer", True)
         if self._run_controller is not None:
-            footer = QVBoxLayout()
-            footer.setContentsMargins(9, 0, 9, 9)
+            footer = QVBoxLayout(self._run_footer)
+            footer.setContentsMargins(9, 6, 9, 9)
             self._dataset_controls = DatasetControls(
-                panel, self._run_controller, self._label, sections, footer
+                panel, self._run_controller, self._label, data, footer
             )
             self._dataset_controls.busy_changed.connect(
                 lambda busy: area.setEnabled(not busy)
             )
-            panel_layout.addLayout(footer)
-        sections.addStretch()
+            self._dataset_controls.busy_changed.connect(self._show_footer)
+        panel_layout.addWidget(self._run_footer)
+
+        calculations = Calculations(self._job, label)
+        panel_layout.addWidget(calculations)
+        context = StepContext(label, self._locale, calculations, self)
+        self._sun = SunStep(context)
+        self._building = BuildingStep(context, self._sun, self._canvas)
+        self._export = ExportStep(context, lambda: self._building.design)
+        sun.addWidget(self._sun)
+        building.addWidget(self._building)
+        export.addWidget(self._export)
+        self._building.design_changed.connect(self._design_changed)
+        self._download_busy = False
+        steps.changed.connect(lambda _key: self._show_footer())
+
+    def _show_footer(self, busy: bool | None = None) -> None:
+        """The download button belongs to the first two steps."""
+        if busy is not None:
+            self._download_busy = busy
+        self._run_footer.setVisible(
+            self._run_controller is not None
+            and (self._download_busy or self._steps.current in ("site", "data"))
+        )
+
+    def _design_changed(self) -> None:
+        self._steps.set_done("building", self._building.design is not None)
+        self._export.refresh()
+
+    def _refresh_steps(self, *_args) -> None:
+        """Loaded layers decide what the later steps can do."""
+        project = QgsProject.instance()
+        sun = find_sun_data(project) is not None
+        self._steps.set_done(
+            "data", sun or find_layer_file(project, "terrain") is not None
+        )
+        self._steps.set_done("sun", sun)
+        self._sun.refresh()
+        self._building.refresh()
+        self._export.refresh()
 
     def _build_capture_controls(self, layout: QVBoxLayout) -> None:
         self._capture_controls = QWidget()
@@ -393,7 +459,15 @@ class PlotScoutDock(QDockWidget):
             self._map_tool.cancel()
         super().closeEvent(event)
 
-    def dispose_map_tool(self) -> None:
+    def dispose(self) -> None:
+        """Release map items, project signals and a running calculation."""
+        project = QgsProject.instance()
+        if self._job is not None:
+            for signal in (project.layersAdded, project.layersRemoved, project.cleared):
+                signal.disconnect(self._refresh_steps)
+            self._building.dispose()
+            self._job.shutdown()
+            self._job = None
         if self._map_tool is not None:
             project = QgsProject.instance()
             project.cleared.disconnect(self._capture_input_changed)
@@ -500,6 +574,8 @@ class PlotScoutDock(QDockWidget):
         self._show_area(area)
 
     def _set_area(self, area: StudyArea | None) -> None:
+        self._steps.set_done("site", area is not None)
+        self._sun.set_study_area(area)
         self._study_area = area
         self._sized_area = False
         if self._saved is not None:

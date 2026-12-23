@@ -58,7 +58,7 @@ class PlotScoutPlugin:
             self.action.deleteLater()
             self.action = None
         if self.dock is not None:
-            self.dock.dispose_map_tool()
+            self.dock.dispose()
             self.dock.close()
             self.iface.removeDockWidget(self.dock)
             self.dock.deleteLater()

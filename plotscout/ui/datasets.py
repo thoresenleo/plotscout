@@ -12,7 +12,6 @@ from qgis.PyQt.QtWidgets import (
     QCheckBox,
     QComboBox,
     QDoubleSpinBox,
-    QGroupBox,
     QLabel,
     QProgressBar,
     QPushButton,
@@ -25,9 +24,11 @@ from ..providers.tirol import (
     ATTRIBUTION, BUILDINGS, FLOOD_AREAS, FLOOD_ZONES, LICENSE_URL, PARCELS, VECTOR_DATASETS,
     ZONING, ORTHOPHOTO, ORTHOPHOTO_RESOLUTIONS_M, REGION_ID, ROADS,
     CADASTRE_ATTRIBUTION, MAX_PIXELS, SURFACE, TERMS_URL, TERRAIN, TERRAIN_RESOLUTIONS_M,
+    HORIZON_RADIUS_M, HORIZON_RESOLUTION_M, SUN_BUFFER_M, SUN_DATASETS, SUN_RESOLUTIONS_M,
 )
 from ..outputs.mesh import MAX_MESH_CELLS
 from ..workflow.run import RunController
+from .steps import Section, note, primary
 
 _ERRORS = {
     RunErrorCode.INVALID_REQUEST: (
@@ -35,9 +36,10 @@ _ERRORS = {
         "Prüfen Sie Untersuchungsgebiet, Datensatz und Ausgabeordner.",
     ),
     RunErrorCode.REQUEST_LIMIT: (
-        "The request exceeds the raster limit. Choose a coarser resolution or a smaller area.",
-        "Die Anfrage überschreitet das Rasterlimit. Wählen Sie eine gröbere Auflösung "
-        "oder ein kleineres Gebiet.",
+        "The request exceeds the raster limit. Choose a coarser elevation or sun "
+        "resolution or a smaller area.",
+        "Die Anfrage überschreitet das Rasterlimit. Wählen Sie eine gröbere Höhen- oder "
+        "Sonnenauflösung oder ein kleineres Gebiet.",
     ),
     RunErrorCode.DEPENDENCY: (
         "Select the source dataset for the chosen analysis.",
@@ -134,6 +136,7 @@ _DATASET_LABELS = {
     ZONING.dataset_id: ("Zoning plan", "Flächenwidmung"),
     FLOOD_ZONES.dataset_id: ("Flood hazard zones", "Gefahrenzonen Hochwasser"),
     FLOOD_AREAS.dataset_id: ("Flood function areas", "Funktionsbereiche Hochwasser"),
+    **{spec.dataset_id: ("Sun data", "Sonnendaten") for spec in SUN_DATASETS},
 }
 
 
@@ -154,18 +157,35 @@ class DatasetControls(QObject):
         self._study_area: StudyArea | None = None
         self._busy = False
 
-        self._data = QGroupBox(label("Data", "Daten"))
+        self._data = QWidget()
         data_layout = QVBoxLayout(self._data)
+        data_layout.setContentsMargins(0, 0, 0, 0)
+        more = Section(label("More data", "Weitere Daten"), "PlotScoutMore_data")
         self._datasets = {}
-        for spec, name in (
-            (TERRAIN, "Terrain"), (SURFACE, "Surface"), (BUILDINGS, "Buildings"), (ROADS, "Roads"),
-            (ORTHOPHOTO, "Orthophoto"), (PARCELS, "Parcels"), (ZONING, "Zoning"),
-            (FLOOD_ZONES, "FloodZones"), (FLOOD_AREAS, "FloodAreas"),
+        for spec, name, basic in (
+            (TERRAIN, "Terrain", True), (SURFACE, "Surface", True),
+            (BUILDINGS, "Buildings", True), (ROADS, "Roads", False),
+            (ORTHOPHOTO, "Orthophoto", True), (PARCELS, "Parcels", False),
+            (ZONING, "Zoning", False), (FLOOD_ZONES, "FloodZones", False),
+            (FLOOD_AREAS, "FloodAreas", False),
         ):
             option = QCheckBox(label(*_DATASET_LABELS[spec.dataset_id]))
             option.setObjectName(f"PlotScout{name}Dataset")
             self._datasets[spec.dataset_id] = option
-            data_layout.addWidget(option)
+            (data_layout if basic else more.content).addWidget(option)
+        self._sun = QCheckBox(label("Sun data", "Sonnendaten"))
+        self._sun.setObjectName("PlotScoutSunDataset")
+        self._sun.setToolTip(label(
+            "For steps 3 to 5: terrain and surface with 200 m around the area, and the "
+            "mountains up to 10 km.",
+            "Für die Schritte 3 bis 5: Gelände und Oberfläche mit 200 m Umgebung und die "
+            "Berge bis 10 km.",
+        ))
+        data_layout.addWidget(self._sun)
+        data_layout.addWidget(note(label(
+            "Sun data also loads the surroundings and the mountains.",
+            "Sonnendaten laden auch die Umgebung und die Berge mit.",
+        ), muted=True))
         self._hazard_note = QLabel(label(
             "River floods only. Torrent and avalanche zones are missing. "
             "An empty layer does not mean the site is safe.",
@@ -175,7 +195,7 @@ class DatasetControls(QObject):
         self._hazard_note.setObjectName("PlotScoutHazardNote")
         self._hazard_note.setWordWrap(True)
         self._hazard_note.setVisible(False)
-        data_layout.addWidget(self._hazard_note)
+        more.content.addWidget(self._hazard_note)
         for spec in (FLOOD_ZONES, FLOOD_AREAS):
             self._datasets[spec.dataset_id].toggled.connect(self._show_hazard_note)
         for spec, tip in (
@@ -208,8 +228,8 @@ class DatasetControls(QObject):
         self._terrain_resolution.setCurrentIndex(TERRAIN_RESOLUTIONS_M.index(5.0))
         self._terrain_label = QLabel(label("Elevation resolution", "Höhenauflösung"))
         self._terrain_label.setBuddy(self._terrain_resolution)
-        data_layout.insertWidget(2, self._terrain_label)
-        data_layout.insertWidget(3, self._terrain_resolution)
+        data_layout.addWidget(self._terrain_label)
+        data_layout.addWidget(self._terrain_resolution)
         self._show_terrain_settings()
         for spec in (TERRAIN, SURFACE):
             self._datasets[spec.dataset_id].toggled.connect(self._show_terrain_settings)
@@ -225,21 +245,8 @@ class DatasetControls(QObject):
         data_layout.addWidget(self._photo_resolution)
         self._show_photo_settings(False)
         self._datasets[ORTHOPHOTO.dataset_id].toggled.connect(self._show_photo_settings)
-        terms = label("Terms of use", "Nutzungsbedingungen")
-        credit = QLabel(
-            f'{ATTRIBUTION}<br>{CADASTRE_ATTRIBUTION.split(";")[0]}<br><a href="{LICENSE_URL}">CC BY 4.0</a> · '
-            f'<a href="{TERMS_URL}">{terms}</a>'
-        )
-        credit.setObjectName("PlotScoutDataCredit")
-        credit.setTextFormat(Qt.TextFormat.RichText)
-        credit.setTextInteractionFlags(Qt.TextInteractionFlag.TextBrowserInteraction)
-        credit.setOpenExternalLinks(True)
-        credit.setWordWrap(True)
-        data_layout.addWidget(credit)
-        form.addWidget(self._data)
-
-        self._analysis = QGroupBox(label("Analysis", "Analyse"))
-        analyses = QVBoxLayout(self._analysis)
+        analysis = Section(label("Terrain analyses", "Auswertungen"), "PlotScoutMore_analysis")
+        analyses = analysis.content
         self._choices = {}
         for kind, captions in (
             (TerrainAnalysis.CONTOURS, ("&Contours", "&Höhenlinien")),
@@ -275,18 +282,18 @@ class DatasetControls(QObject):
         analyses.addWidget(self._heights)
         self._choices[TerrainAnalysis.CONTOURS].toggled.connect(self._show_interval)
         self._show_interval(False)
-        form.addWidget(self._analysis)
 
-        self._output = QGroupBox(label("Output", "Ausgabe"))
-        output_layout = QVBoxLayout(self._output)
         self._folder = QgsFileWidget()
         self._folder.setObjectName("PlotScoutOutputDirectory")
         self._folder.setStorageMode(QgsFileWidget.StorageMode.GetDirectory)
         folder_label = QLabel(label("Output &folder", "Ausgabe&ordner"))
         folder_label.setBuddy(self._folder.lineEdit())
         self._folder.lineEdit().setAccessibleName(label("Output folder", "Ausgabeordner"))
-        output_layout.addWidget(folder_label)
-        output_layout.addWidget(self._folder)
+        data_layout.addWidget(folder_label)
+        data_layout.addWidget(self._folder)
+
+        output = Section(label("Output formats", "Ausgabeformate"), "PlotScoutMore_output")
+        output_layout = output.content
         self._dxf = QCheckBox(label("&DXF for CAD", "&DXF für CAD"))
         self._dxf.setObjectName("PlotScoutDxf")
         self._dxf.setToolTip(label(
@@ -316,7 +323,32 @@ class DatasetControls(QObject):
             ))
             self._meshes[name] = option
             output_layout.addWidget(option)
-        form.addWidget(self._output)
+        self._sun_resolution = QComboBox()
+        self._sun_resolution.setObjectName("PlotScoutSunResolution")
+        for resolution in SUN_RESOLUTIONS_M:
+            text = f"{resolution:g} m"
+            self._sun_resolution.addItem(label(text, text.replace(".", ",")), resolution)
+        self._sun_resolution.setCurrentIndex(SUN_RESOLUTIONS_M.index(1.0))
+        sun_label = QLabel(label("Sun data resolution", "Auflösung der Sonnendaten"))
+        sun_label.setBuddy(self._sun_resolution)
+        output_layout.addWidget(sun_label)
+        output_layout.addWidget(self._sun_resolution)
+
+        terms = label("Terms of use", "Nutzungsbedingungen")
+        credit = QLabel(
+            f'{ATTRIBUTION}<br>{CADASTRE_ATTRIBUTION.split(";")[0]}<br><a href="{LICENSE_URL}">CC BY 4.0</a> · '
+            f'<a href="{TERMS_URL}">{terms}</a>'
+        )
+        credit.setObjectName("PlotScoutDataCredit")
+        credit.setTextFormat(Qt.TextFormat.RichText)
+        credit.setTextInteractionFlags(Qt.TextInteractionFlag.TextBrowserInteraction)
+        credit.setOpenExternalLinks(True)
+        credit.setWordWrap(True)
+        self._sections = (more, analysis, output)
+        for section in self._sections:
+            data_layout.addWidget(section)
+        data_layout.addWidget(credit)
+        form.addWidget(self._data)
 
         self._status = QLabel()
         self._status.setObjectName("PlotScoutRunStatus")
@@ -334,24 +366,36 @@ class DatasetControls(QObject):
         self._estimate.setWordWrap(True)
         self._estimate.setVisible(False)
         footer.addWidget(self._estimate)
-        self._button = QPushButton()
+        self._button = primary(QPushButton())
         self._button.setObjectName("PlotScoutRunAction")
         footer.addWidget(self._button)
         self._button.clicked.connect(self._activate)
         for option in (
             *self._datasets.values(), *self._choices.values(), self._figure, self._dxf,
-            self._heights, *self._meshes.values(),
+            self._heights, self._sun, *self._meshes.values(),
         ):
             option.toggled.connect(self._input_changed)
         self._folder.fileChanged.connect(self._input_changed)
         self._terrain_resolution.currentIndexChanged.connect(self._input_changed)
         self._photo_resolution.currentIndexChanged.connect(self._input_changed)
+        self._sun_resolution.currentIndexChanged.connect(self._input_changed)
         controller.status_changed.connect(self._render)
         project = QgsProject.instance()
         project.fileNameChanged.connect(self._suggest_folder)
         project.cleared.connect(self._suggest_folder)
         self._restore_settings()
+        self._open_used_sections()
         self._suggest_folder()
+
+    def _open_used_sections(self) -> None:
+        """Remembered choices must not stay hidden in a folded section."""
+        for section in self._sections:
+            if any(box.isChecked() for box in section.body.findChildren(QCheckBox)):
+                section.set_expanded(True)
+
+    def output_directory(self) -> Path | None:
+        path = Path(self._folder.filePath())
+        return path if path.is_absolute() else None
 
     def set_study_area(self, area: StudyArea | None) -> None:
         self._study_area = area
@@ -388,13 +432,14 @@ class DatasetControls(QObject):
 
     def _checkboxes(self) -> tuple[QCheckBox, ...]:
         return (
-            *self._datasets.values(), *self._choices.values(), self._figure, self._heights,
-            self._dxf, *self._meshes.values(),
+            *self._datasets.values(), self._sun, *self._choices.values(), self._figure,
+            self._heights, self._dxf, *self._meshes.values(),
         )
 
     def _combos(self) -> tuple[tuple[QComboBox, type], ...]:
         return (
             (self._terrain_resolution, float), (self._photo_resolution, float), (self._plan, str),
+            (self._sun_resolution, float),
         )
 
     def _save_settings(self) -> None:
@@ -454,6 +499,18 @@ class DatasetControls(QObject):
                                f"Orthofoto {millions(count)} Mio. Pixel"))
             if count > MAX_PIXELS:
                 problem = label(*_ERRORS[RunErrorCode.ORTHOPHOTO_LIMIT])
+        if self._sun.isChecked():
+            step = self._sun_resolution.currentData()
+            width = ceil((xmax - xmin + 2 * SUN_BUFFER_M) / step) + 3
+            height = ceil((ymax - ymin + 2 * SUN_BUFFER_M) / step) + 3
+            cells = width * height
+            mountains = (2 * HORIZON_RADIUS_M // HORIZON_RESOLUTION_M) ** 2
+            megabytes += (2 * cells + mountains) * 4 / 1_000_000
+            parts.append(label(f"sun data 2 × {millions(cells)} million cells",
+                               f"Sonnendaten 2 × {millions(cells)} Mio. Zellen"))
+            if cells > MAX_PIXELS or max(width, height) > 4096:
+                problem = label("Too large: choose a coarser sun data resolution.",
+                                "Zu groß: Wählen Sie eine gröbere Auflösung der Sonnendaten.")
         if not parts:
             return "", problem
         size = max(1, round(megabytes))
@@ -470,7 +527,9 @@ class DatasetControls(QObject):
         self._estimate.setVisible(bool(estimate))
         if self._study_area is None:
             hint = label("Apply a study area.", "Übernehmen Sie ein Untersuchungsgebiet.")
-        elif not any(option.isChecked() for option in self._datasets.values()):
+        elif not self._sun.isChecked() and not any(
+            option.isChecked() for option in self._datasets.values()
+        ):
             hint = label("Select at least one dataset.", "Wählen Sie mindestens einen Datensatz aus.")
         elif (
             any(option.isChecked() for option in self._choices.values())
@@ -506,7 +565,7 @@ class DatasetControls(QObject):
             hint = label("Choose an output folder.", "Wählen Sie einen Ausgabeordner.")
         else:
             hint = ""
-        self._button.setText(label("&Start", "&Starten"))
+        self._button.setText(label("&Load data", "Daten &laden"))
         self._button.setEnabled(not hint)
         self._status.setText(hint)
 
@@ -519,7 +578,9 @@ class DatasetControls(QObject):
                 self._study_area,
                 REGION_ID,
                 tuple(identifier for identifier, option in self._datasets.items()
-                      if option.isChecked()),
+                      if option.isChecked())
+                + (tuple(spec.dataset_id for spec in SUN_DATASETS)
+                   if self._sun.isChecked() else ()),
                 Path(self._folder.filePath()),
                 analyses=tuple(kind for kind, option in self._choices.items() if option.isChecked()),
                 contour_interval_m=self._interval.value(),
@@ -532,14 +593,13 @@ class DatasetControls(QObject):
                 ),
                 building_heights=self._heights.isChecked(),
                 plan_paper=self._plan.currentData(),
+                sun_resolution_m=self._sun_resolution.currentData(),
             ))
 
     def _render(self, status: RunStatus) -> None:
         label = self._label
         self._busy = status.stage in _RUNNING
         self._data.setEnabled(not self._busy)
-        self._analysis.setEnabled(not self._busy)
-        self._output.setEnabled(not self._busy)
         self.busy_changed.emit(self._busy)
         self._progress.setVisible(self._busy)
         self._status.setToolTip(str(status.output) if status.output else "")
@@ -554,7 +614,9 @@ class DatasetControls(QObject):
 
         self._input_changed()
         if status.stage == RunStage.FAILED:
-            message = self._dataset_message(status.dataset_id, label(*_ERRORS[status.error]))
+            message = self._dataset_message(status.dataset_id, label(
+                *_ERRORS.get(status.error, _ERRORS[RunErrorCode.UNEXPECTED])
+            ))
         elif status.stage == RunStage.CANCELED:
             message = label("Run canceled.", "Verarbeitung abgebrochen.")
         elif status.stage == RunStage.PARTIAL:

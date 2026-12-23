@@ -22,6 +22,8 @@ from plotscout.contracts import StudyArea, StudyAreaError, StudyAreaErrorCode
 from plotscout.providers.tirol import ATTRIBUTION, LICENSE_URL, TERMS_URL
 from plotscout.ui.dock import PlotScoutDock
 
+from . import use_desktop_font
+
 
 class StudyAreaDockTest(unittest.TestCase):
     @classmethod
@@ -34,6 +36,7 @@ class StudyAreaDockTest(unittest.TestCase):
             b"synthetic WKB", "EPSG:31254", (0, 0, 1, 1), 2_350_000
         )
         self.validator = Mock(return_value=self.snapshot)
+        use_desktop_font(self)
         self.window = QMainWindow()
         font = self.window.font()
         font.setPointSize(9)
